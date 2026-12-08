@@ -27,6 +27,7 @@ assets/music_vault/*.opus
 assets/music_vault/*.oga
 assets/music_vault/*.ogg
 assets/music_vault/music_catalog.json
+assets/luts/*.cube
 *.mp4
 *.mov
 *.insv

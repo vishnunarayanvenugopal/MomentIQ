@@ -27,12 +27,18 @@ from vidx.core.schemas import (
     MediaIndex,
     TriageManifest,
 )
+from vidx.m01_ingest.telemetry import extract_asset_telemetry
 from vidx.m03_intel.asr_local import transcribe_clip_conversations
 from vidx.m03_intel.deep_local_context import (
     _extract_json_object,
     parse_timestamp_from_video_id,
     run_macos_ocr,
 )
+from vidx.m03_intel.nuggets_and_stills import (
+    build_conversation_nuggets,
+    compute_visual_color_and_editorial_signals,
+)
+from vidx.m03_intel.spatial_atlas import build_spatial_scene_atlas
 
 
 def analyze_shot_audio(
@@ -134,39 +140,48 @@ def _describe_contact_sheets_with_local_vlm(
     contact_sheet_paths: list[str],
     shots: list[EnrichedShot],
     model_id: str = "mlx-community/Qwen3-VL-4B-Instruct-4bit",
+    tiles_per_sheet: int = 16,
 ) -> dict[str, str]:
-    """Use local Apple Vision OCR + Qwen3-VL-4B ($0.00 GCP) on contact sheets to ground visual_summary per shot."""
+    """Use local Apple Vision OCR + Qwen3-VL-4B ($0.00 GCP) across ALL contact sheets in batches (zero [:24] truncation!)."""
     valid_sheets = [Path(p) for p in contact_sheet_paths if p and Path(p).exists()]
     if not valid_sheets or not shots:
         return {}
-    ocr_texts: list[str] = []
-    for sp in valid_sheets:
-        ocr_texts.extend(run_macos_ocr(sp))
     try:
         from mlx_vlm import generate, load  # type: ignore[import-not-found]
         from mlx_vlm.prompt_utils import apply_chat_template  # type: ignore[import-not-found]
 
         model, processor = load(model_id)
-        shot_meta = [
-            {"shot_id": s.shot_id, "view_role": s.view_role, "window": f"{s.start_sec:.1f}-{s.end_sec:.1f}s"}
-            for s in shots[:24]
-        ]
-        prompt = (
-            "Look carefully at each numbered shot tile (s_0001, s_0002, ...) in the contact sheet(s).\n"
-            f"OCR scene signs detected: {ocr_texts[:12]}\n"
-            f"Shots to describe: {json.dumps(shot_meta)}\n"
-            "Return ONLY valid JSON mapping each shot_id to a vivid, factual 8-14 word description of what is visibly happening "
-            '(setting, time of day, people/rider, action, signs — NO camera jargon): {"shots": {"s_0001": "...", "s_0002": "..."}}'
-        )
-        imgs = [str(p) for p in valid_sheets[:2]]
-        formatted = apply_chat_template(processor, model.config, prompt, num_images=len(imgs))
-        out = generate(model, processor, formatted, imgs, max_tokens=1400, temp=0.1, verbose=False)
-        raw = out.text if hasattr(out, "text") else str(out)
-        parsed = _extract_json_object(raw)
-        mapping = parsed.get("shots", parsed) if isinstance(parsed, dict) else {}
+        all_descriptions: dict[str, str] = {}
+
+        for sheet_idx, sheet_path in enumerate(valid_sheets):
+            batch_shots = shots[sheet_idx * tiles_per_sheet : (sheet_idx + 1) * tiles_per_sheet]
+            if not batch_shots:
+                break
+            ocr_texts = run_macos_ocr(sheet_path)
+            shot_meta = [
+                {"shot_id": s.shot_id, "view_role": s.view_role, "window": f"{s.start_sec:.1f}-{s.end_sec:.1f}s"}
+                for s in batch_shots
+            ]
+            prompt = (
+                "Look carefully at each numbered shot tile in this contact sheet.\n"
+                f"OCR scene signs detected: {ocr_texts[:12]}\n"
+                f"Shots to describe: {json.dumps(shot_meta)}\n"
+                "Return ONLY valid JSON mapping each shot_id to a vivid, factual 8-14 word description of what is visibly happening "
+                '(setting, time of day, people/rider, action, signs — NO camera jargon): {"shots": {"s_0001": "...", "s_0002": "..."}}'
+            )
+            imgs = [str(sheet_path)]
+            formatted = apply_chat_template(processor, model.config, prompt, num_images=1)
+            out = generate(model, processor, formatted, imgs, max_tokens=1100, temp=0.1, verbose=False)
+            raw = out.text if hasattr(out, "text") else str(out)
+            parsed = _extract_json_object(raw)
+            mapping = parsed.get("shots", parsed) if isinstance(parsed, dict) else {}
+            for k, v in mapping.items():
+                if isinstance(v, str) and v.strip():
+                    all_descriptions[str(k)] = v.strip()
+
         del model, processor
         gc.collect()
-        return {str(k): str(v).strip() for k, v in mapping.items() if isinstance(v, str) and v.strip()}
+        return all_descriptions
     except Exception:  # noqa: BLE001
         return {}
 
@@ -254,12 +269,47 @@ def run_intel_pipeline(
             interest = round(min(1.0, interest + 0.12), 3)
             summary = f'Conversation: "{audio.transcript[:90]}" ({summary})'
 
-        # Evidence-grounded location (never hallucinates unverified place names)
+        # Telemetry, Conversation Nuggets, Editorial Vibe & Posing Stills
+        telem = (
+            asset.telemetry
+            if (asset and asset.telemetry is not None)
+            else extract_asset_telemetry(
+                Path(asset.local_path) if asset else Path(fs.flat_video_path),
+                filename=asset.filename if asset else Path(fs.flat_video_path).name,
+                iso_gps_lat=asset.gps_lat if asset else None,
+                iso_gps_lon=asset.gps_lon if asset else None,
+                motion_score_fallback=shot.vqa.motion_score,
+            )
+        )
+        nuggets = build_conversation_nuggets(
+            shot.shot_id,
+            audio.phrases,
+            media_path=Path(fs.flat_video_path),
+        )
+        editorial, posing_stills = compute_visual_color_and_editorial_signals(
+            Path(fs.flat_video_path),
+            shot.start_sec,
+            shot.end_sec,
+            telemetry=telem,
+            nuggets=nuggets,
+            vqa_overall=shot.vqa.overall_vqa,
+            motion_score=shot.vqa.motion_score,
+            stills_out_dir=intel_dir / "extracted_stills",
+            shot_id=shot.shot_id,
+        )
+
+        # Evidence-grounded location (GPS first, then time-proximity gazetteer if verified)
         if asset and asset.gps_lat is not None and asset.gps_lon is not None:
             loc = LocationEvidence(
-                name=f"{asset.gps_lat:.4f},{asset.gps_lon:.4f}",
+                name=telem.place_label or f"{asset.gps_lat:.4f},{asset.gps_lon:.4f}",
                 confidence=0.95,
                 evidence_type="gps",
+            )
+        elif telem.place_label:
+            loc = LocationEvidence(
+                name=telem.place_label,
+                confidence=0.72,
+                evidence_type="time_proximity",
             )
         else:
             loc = LocationEvidence(name=None, confidence=0.0, evidence_type="none")
@@ -287,6 +337,10 @@ def run_intel_pipeline(
                 narrative_role=role,  # type: ignore[arg-type]
                 interest_score=interest,
                 scene_cluster_id=cluster_id,
+                telemetry=telem,
+                editorial=editorial,
+                posing_stills=posing_stills,
+                conversation_nuggets=nuggets,
             )
         )
 
@@ -299,7 +353,15 @@ def run_intel_pipeline(
                 prefix = f"[{dt.strftime('%b %d %I:%M %p')}] " if dt else ""
                 s.visual_summary = f"{prefix}{vlm_descriptions[s.shot_id]}"
 
-    index = MediaIndex(project=triage_manifest.project, shots=enriched, scene_clusters=clusters)
+    atlas = build_spatial_scene_atlas(flat_manifest, parent_phrases_cache, project_dir)
+    atlas_path = str((intel_dir / "spatial_scene_atlas.json").resolve())
+
+    index = MediaIndex(
+        project=triage_manifest.project,
+        shots=enriched,
+        scene_clusters=clusters,
+        spatial_atlas_path=atlas_path if atlas.windows else None,
+    )
     (intel_dir / "media_index.json").write_text(index.model_dump_json(indent=2), encoding="utf-8")
 
     # Emit human-readable Video Intelligence Report

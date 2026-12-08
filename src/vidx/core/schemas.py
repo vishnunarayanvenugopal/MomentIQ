@@ -51,6 +51,7 @@ class SourceAsset(BaseModel):
     device_make: Optional[str] = None
     device_model: Optional[str] = None
     error: Optional[str] = None
+    telemetry: Optional["TelemetryContext"] = None
 
 
 class IngestManifest(BaseModel):
@@ -217,6 +218,121 @@ class LocationEvidence(BaseModel):
     evidence_type: Literal["none", "gps", "ocr", "transcript", "time_proximity"] = "none"
 
 
+class TelemetryContext(BaseModel):
+    local_timestamp_iso: Optional[str] = None
+    solar_phase: Literal[
+        "pre_dawn",
+        "sunrise_golden_hour",
+        "morning",
+        "harsh_midday",
+        "late_afternoon",
+        "sunset_golden_hour",
+        "twilight_blue_hour",
+        "night",
+    ] = "morning"
+    gps_lat: Optional[float] = None
+    gps_lon: Optional[float] = None
+    altitude_m: Optional[float] = None
+    speed_kmh_mean: Optional[float] = None
+    place_label: Optional[str] = None
+    motion_state: Literal[
+        "stationary_camp",
+        "walking_handheld",
+        "offroad_climb",
+        "highway_cruise",
+        "cornering_action",
+    ] = "stationary_camp"
+    imu_jerk_score: float = 0.0
+    has_camera_highlight_mark: bool = False
+    trailer_records_present: list[str] = Field(default_factory=list)
+
+
+class AngleObservation(BaseModel):
+    direction_name: str
+    yaw: float
+    pitch: float = 0.0
+    actual_semantic_role: Literal[
+        "road_ahead",
+        "rider_selfie",
+        "companion_or_group",
+        "campfire_or_activity",
+        "landscape_vista",
+        "wildlife_or_landmark",
+        "bike_or_gear",
+        "occluded_torso_or_mount",
+        "pitch_dark_empty",
+    ] = "landscape_vista"
+    visual_description: str = ""
+    subjects_visible: list[str] = Field(default_factory=list)
+    face_count: int = 0
+    face_luma: float = 0.0
+    active_speaker_visible: bool = False
+    composition_quality: float = Field(0.5, ge=0.0, le=1.0)
+    has_deictic_target: bool = False
+    recommended_h_fov: float = 82.0
+
+
+class SpatialWindowRecord(BaseModel):
+    parent_asset_id: str
+    sync_group_id: str
+    t_start: float
+    t_end: float
+    angles: list[AngleObservation] = Field(default_factory=list)
+    recommended_primary_yaw: float = 0.0
+    recommended_cutaway_yaws: list[float] = Field(default_factory=list)
+    deictic_cue: Optional[str] = None
+
+
+class SpatialSceneAtlas(BaseModel):
+    schema_version: str = "1.0"
+    project: str
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    windows: list[SpatialWindowRecord] = Field(default_factory=list)
+
+
+class PosingStillMoment(BaseModel):
+    t_start: float
+    t_end: float
+    peak_still_t: float
+    pose_type: Literal["group_portrait", "selfie_pose", "scenic_gaze", "food_toast", "candid_laugh"] = "group_portrait"
+    subjects_facing_camera: int = 1
+    sharpness_score: float = 0.8
+    extracted_still_path: Optional[str] = None
+
+
+class ConversationNugget(BaseModel):
+    nugget_id: str
+    t_in: float
+    t_out: float
+    speaker_id: str = "spk_rider1"
+    raw_transcript: str
+    cleaned_caption_text: str
+    nugget_type: Literal[
+        "punchline_banter",
+        "awe_reaction",
+        "local_hospitality",
+        "story_exposition",
+        "camera_meta_junk",
+        "unclear_ramble",
+    ] = "story_exposition"
+    clarity_score: float = 0.85
+    usable_as_dialogue: bool = True
+    recommended_cutaway_strategy: Literal["on_camera_speaker", "l_cut_broll", "drop_or_vo"] = "on_camera_speaker"
+
+
+class EditorialSignals(BaseModel):
+    importance_tier: Literal[
+        "HERO_MOMENT",
+        "STORY_CONNECTIVE",
+        "CASUAL_BANTER",
+        "FILLER_REDUNDANT",
+        "CAMERA_META_JUNK",
+    ] = "STORY_CONNECTIVE"
+    vibe_tags: list[str] = Field(default_factory=list)
+    emotional_arousal: float = Field(0.5, ge=0.0, le=1.0)
+    visual_color_stats: dict[str, float] = Field(default_factory=dict)
+
+
 class EnrichedShot(BaseModel):
     shot_id: str
     stream_id: str
@@ -238,14 +354,19 @@ class EnrichedShot(BaseModel):
     ] = "b_roll_scenic"
     interest_score: float = Field(0.5, ge=0.0, le=1.0)
     scene_cluster_id: str = "scene_01"
+    telemetry: TelemetryContext = Field(default_factory=TelemetryContext)
+    editorial: EditorialSignals = Field(default_factory=EditorialSignals)
+    posing_stills: list[PosingStillMoment] = Field(default_factory=list)
+    conversation_nuggets: list[ConversationNugget] = Field(default_factory=list)
 
 
 class MediaIndex(BaseModel):
-    schema_version: str = "1.0"
+    schema_version: str = "1.1"
     project: str
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     shots: list[EnrichedShot] = Field(default_factory=list)
     scene_clusters: dict[str, list[str]] = Field(default_factory=dict)
+    spatial_atlas_path: Optional[str] = None
 
 
 # --- Phase 4: Story Discovery & Generic Edit Plan (Timeline IR) ---
@@ -307,6 +428,9 @@ class TimelineClip(BaseModel):
     transition_dur_sec: float = 0.0
     caption_beat: Optional[str] = None
     visual_effect: Optional[str] = None
+    audio_pre_lap_sec: float = 0.0
+    audio_tail_overlap_sec: float = 0.0
+    color_grade_preset: Optional[str] = None
 
 
 class EditPlan(BaseModel):

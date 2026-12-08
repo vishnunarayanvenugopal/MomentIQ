@@ -31,7 +31,11 @@ from typing import Optional
 from vidx.core.cost_ledger import log_cost
 from vidx.core.schemas import AudioReport, CaptionCue, EditPlan
 from vidx.m05_audio.music_gen import ensure_default_music_track
-from vidx.m05_audio.storyteller_tts import release_storyteller_tts_cache, synthesize_storyteller_narration
+from vidx.m05_audio.storyteller_tts import (
+    release_storyteller_tts_cache,
+    strip_vocalization_tags_for_captions,
+    synthesize_storyteller_narration,
+)
 
 DEFAULT_MUSIC_PATH = Path(__file__).resolve().parents[3] / "assets" / "music_library" / "cinematic_ride_108bpm.wav"
 
@@ -95,7 +99,7 @@ def build_kinetic_karaoke_cues(
     max_words_per_cue: int = 5,
 ) -> list[CaptionCue]:
     """Split a spoken sentence into short 3-5 word timed kinetic cues tightly synced to speech cadence."""
-    clean = " ".join(text.strip().split())
+    clean = strip_vocalization_tags_for_captions(text)
     words = [w for w in clean.split() if w]
     if not words or spoken_dur_sec <= 0.25:
         return []
@@ -246,6 +250,42 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
                     check=True,
                     capture_output=True,
                 )
+                # Optional Cinema J-Cut Pre-Lap: blend incoming speech/ambience smoothly onto the tail of segment i-1!
+                pre_lap = round(min(0.65, max(0.0, float(getattr(clip, "audio_pre_lap_sec", 0.0) or 0.0))), 3)
+                if pre_lap >= 0.15 and i > 0 and clip.in_sec >= pre_lap and amb_segs:
+                    prev_amb = amb_segs[-1]
+                    prev_dur = _probe_duration(prev_amb)
+                    if prev_dur > pre_lap + 0.35:
+                        j_slice = tmp / f"jlap_{i:02d}.wav"
+                        j_merged = tmp / f"amb_j_{i - 1:02d}.wav"
+                        subprocess.run(
+                            [
+                                "ffmpeg", "-y",
+                                "-ss", f"{clip.in_sec - pre_lap:.3f}",
+                                "-t", f"{pre_lap:.3f}",
+                                "-i", clip.source_path,
+                                "-vn",
+                                "-af", f"highpass=f=95,lowpass=f=7600,volume=-4dB,afade=t=in:st=0:d={pre_lap*0.65:.3f},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo",
+                                "-c:a", "pcm_s16le", str(j_slice),
+                            ],
+                            check=True,
+                            capture_output=True,
+                        )
+                        delay_j_ms = max(0, int(round((prev_dur - pre_lap) * 1000)))
+                        subprocess.run(
+                            [
+                                "ffmpeg", "-y",
+                                "-i", str(prev_amb),
+                                "-i", str(j_slice),
+                                "-filter_complex",
+                                f"[1:a]adelay={delay_j_ms}|{delay_j_ms},apad=whole_dur={prev_dur:.3f}[jl];"
+                                f"[0:a][jl]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[outa]",
+                                "-map", "[outa]", "-t", f"{prev_dur:.3f}", "-c:a", "pcm_s16le", str(j_merged),
+                            ],
+                            check=True,
+                            capture_output=True,
+                        )
+                        amb_segs[-1] = j_merged
                 _make_silence(amb_out, dur)
             else:
                 # Branch 2: No recorded voice -> keep subtle native ambience + synthesize Auto-VO if scripted!

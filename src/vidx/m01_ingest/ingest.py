@@ -12,6 +12,7 @@ from typing import Iterable, Optional
 
 from vidx.core.cost_ledger import log_cost
 from vidx.core.schemas import IngestManifest, ProjectionType, SourceAsset
+from vidx.m01_ingest.telemetry import extract_asset_telemetry
 
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".insv", ".lrv", ".m4v", ".avi", ".webm"}
 AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".aac", ".flac"}
@@ -215,6 +216,14 @@ def ingest_directory(
 
         loc_str = tags.get("com.apple.quicktime.location.ISO6709") or tags.get("location") or ""
         gps_lat, gps_lon = _parse_iso6709(loc_str) if loc_str else (None, None)
+        telem = extract_asset_telemetry(
+            probe_target,
+            filename=primary_path.name,
+            iso_gps_lat=gps_lat,
+            iso_gps_lon=gps_lon,
+        )
+        if gps_lat is None and telem.gps_lat is not None:
+            gps_lat, gps_lon = telem.gps_lat, telem.gps_lon
 
         asset = SourceAsset(
             asset_id=asset_id,
@@ -234,10 +243,11 @@ def ingest_directory(
             creation_time=tags.get("creation_time"),
             gps_lat=gps_lat,
             gps_lon=gps_lon,
-            has_imu_telemetry=proj in {ProjectionType.DFISHEYE_DUAL_STREAM, ProjectionType.DFISHEYE_SINGLE_STREAM},
+            has_imu_telemetry=bool(telem.trailer_records_present) or proj in {ProjectionType.DFISHEYE_DUAL_STREAM, ProjectionType.DFISHEYE_SINGLE_STREAM},
             device_make=tags.get("com.apple.quicktime.make") or tags.get("make"),
             device_model=tags.get("com.apple.quicktime.model") or tags.get("model"),
             error="Corrupt or unreadable media container" if proj == ProjectionType.CORRUPT else None,
+            telemetry=telem,
         )
         assets.append(asset)
 

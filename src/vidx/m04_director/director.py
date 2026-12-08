@@ -84,21 +84,26 @@ def _resolve_stream_path(
 
 
 def _pick_motivated_transition(idx: int, total: int, cur_role: str, next_role: str) -> tuple[TransitionType, float]:
-    """Choose context-appropriate transitions rather than uniform random fades."""
+    """Cinema Cut Grammar: ~70% crisp beat-locked hard cuts, reserving dissolves for closing/major shifts."""
     if idx >= total - 1:
         return "cut", 0.0
     if idx == 0:
-        # Crisp beat-snapped hard cut right out of the 2s Cold Open hook for maximum punch
-        return "cut", 0.0
-    if next_role in {"rear_right", "front_left", "front_right"}:
-        # Directional lateral whip/slide into side/overtaking camera
-        return "xfade_smoothleft", 0.35
-    if cur_role == "rear_selfie" and next_role == "front_pov":
         return "cut", 0.0
     if idx == total - 2:
-        # Smooth atmospheric dissolve into final closing shot
-        return "xfade_fade", 0.45
-    return ("xfade_smoothright", 0.30) if idx % 2 == 1 else ("cut", 0.0)
+        return "xfade_fade", 0.42
+    if idx % 4 == 3 and next_role in {"rear_right", "front_left", "front_right"}:
+        return "xfade_smoothleft", 0.28
+    return "cut", 0.0
+
+
+def _solar_phase_to_lut_preset(solar_phase: str) -> str:
+    if solar_phase in {"pre_dawn", "sunrise_golden_hour"}:
+        return "dawn_highway_gold"
+    if solar_phase in {"twilight_blue_hour", "night"}:
+        return "twilight_astro_indigo"
+    if solar_phase in {"harsh_midday", "late_afternoon"}:
+        return "forest_reserve_emerald"
+    return "morning_kodak_warmth"
 
 
 INTERNAL_ROLE_LABEL_PATTERNS = (
@@ -425,7 +430,11 @@ def compile_edit_plan(
 
     bar_sec = round((60.0 / music_bpm) * 4.0, 3)
     base_clip_len = round(bar_sec * 1.5, 2) if is_reel else round(bar_sec * 2.0, 2)
-    max_clips = 6
+    usable_pool = [
+        s for s in media_index.shots
+        if getattr(getattr(s, "editorial", None), "importance_tier", "STORY_CONNECTIVE") != "CAMERA_META_JUNK"
+    ] or list(media_index.shots)
+    max_clips = min(len(usable_pool), 10 if is_reel else 18) if len(usable_pool) > 8 else 6
 
     # Order selected shots chronologically by parent recording time + start_sec for natural story progression!
     asset_time: dict[str, str] = {}
@@ -442,7 +451,7 @@ def compile_edit_plan(
 
     if len(chosen_shots) < max_clips:
         by_role: dict[str, list[EnrichedShot]] = {}
-        for s in sorted(media_index.shots, key=lambda x: (asset_time.get(x.parent_asset_id, ""), x.start_sec, -x.interest_score)):
+        for s in sorted(usable_pool, key=lambda x: (asset_time.get(x.parent_asset_id, ""), x.start_sec, -x.interest_score)):
             by_role.setdefault(s.view_role, []).append(s)
         role_cycle = ["front_pov", "rear_selfie", "rear_right", "passthrough_flat"]
         available_roles = [r for r in role_cycle if r in by_role] + [r for r in by_role if r not in role_cycle]
@@ -574,6 +583,10 @@ def compile_edit_plan(
                 transition_out=trans,
                 transition_dur_sec=trans_dur,
                 caption_beat=cap_beat,
+                audio_pre_lap_sec=0.38 if (has_orig_speech and idx > 0 and trans == "cut") else 0.0,
+                color_grade_preset=_solar_phase_to_lut_preset(
+                    getattr(getattr(chosen, "telemetry", None), "solar_phase", "morning")
+                ),
             )
         )
 
