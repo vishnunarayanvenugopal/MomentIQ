@@ -1,0 +1,46 @@
+[
+  {
+    "movement": 1,
+    "mood": "highway_ride_pulse",
+    "start_sec": 0.0,
+    "end_sec": 73.09,
+    "track_id": "infraction_the_farmer_acoustic_folk",
+    "title": "The Farmer (Acoustic Folk Instrumental)",
+    "artist": "Infraction",
+    "license": "CC BY 3.0",
+    "bpm": 100.0
+  },
+  {
+    "movement": 2,
+    "mood": "forest_reality_tension",
+    "start_sec": 73.09,
+    "end_sec": 127.61,
+    "track_id": "scott_buckley_undertow",
+    "title": "Undertow (Piano & Strings)",
+    "artist": "Scott Buckley",
+    "license": "CC BY 4.0",
+    "bpm": 130.4
+  },
+  {
+    "movement": 3,
+    "mood": "starry_night_wonder",
+    "start_sec": 127.61,
+    "end_sec": 243.07,
+    "track_id": "scott_buckley_signal_to_noise_nomelody",
+    "title": "Signal To Noise (No-Melody Cello & Piano Stem)",
+    "artist": "Scott Buckley",
+    "license": "CC BY 4.0",
+    "bpm": 130.4
+  },
+  {
+    "movement": 4,
+    "mood": "sunrise_warm_acoustic",
+    "start_sec": 243.07,
+    "end_sec": 400.89,
+    "track_id": "infraction_never_alone_indie_folk",
+    "title": "Never Alone (Acoustic Indie Folk)",
+    "artist": "Infraction",
+    "license": "CC BY 3.0",
+    "bpm": 93.8
+  }
+]

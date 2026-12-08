@@ -1,4 +1,4 @@
-# VidX — Local-First AI Video Intelligence, Story Director & 360° Editing Engine
+# MomentIQ (VidX) — Local-First AI Video Intelligence, Story Director & 360° Editing Engine
 
 ![VidX Hero Showcase](docs/assets/vidx_hero_banner.jpg)
 
@@ -114,13 +114,16 @@ VidX/
 
 ---
 
-## Frozen Baseline Benchmarks (`v0.1.0`)
+## Verified Release Benchmarks (`v0.2.0` & Frozen `v0.1.0`)
 
-| Deliverable | Format | Duration | Structure | Master Loudness | Automated QA |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Wayanad Extended Director's Cut** | `16:9` (`1280x720` @ `30fps`) | `5m 30.7s` (`330.7s`) | `32` beats (`24` calm Indian VO + `5` live conversations + `3` scenic swells) | `-13.97 LUFS` | `PASS` (`0` defects) |
-| **Wayanad Highlight Reel** | `9:16` (`720x1280` @ `30fps`) | `2m 56.2s` (`176.2s`) | `17` beats (`12` calm Indian VO + `4` live conversations + `1` scenic swell) | `-14.01 LUFS` | `PASS` (`0` defects) |
-| **Mall of Asia Christmas Night** | `16:9` & `9:16` | `44.2s` / `35.8s` | Separate auto-clustered Dec 16 episode | `-14.22 LUFS` | `PASS` (`0` defects) |
+![MomentIQ v0.2.0 Live Showcase](docs/assets/vidx_v02_live_showcase.jpg)
+
+| Deliverable | Release | Format | Duration | Structure | Master Loudness | Automated QA |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Wayanad Ultimate Cut** | **`v0.2.0`** | `16:9` (`1280x720` @ `30fps`) | **`6m 40.6s`** (`400.6s`) | `38` beats (`26` calm Indian VO + `8` live conversations + `4` 2.5D VFX/scenic swells + 4-movement studio score) | `-14.04 LUFS` | `PASS` (`0` defects) |
+| **Wayanad Highlight Reel** | **`v0.2.0`** | `9:16` (`720x1280` @ `30fps`) | **`3m 10.5s`** (`190.5s`) | `19` beats (`12` calm Indian VO + `5` live conversations + `2` 2.5D VFX/scenic swells) | `-14.04 LUFS` | `PASS` (`0` defects) |
+| **Wayanad Extended Cut** | `v0.1.0` | `16:9` (`1280x720` @ `30fps`) | `5m 30.7s` (`330.7s`) | `32` beats (`24` calm Indian VO + `5` live conversations + `3` scenic swells) | `-13.97 LUFS` | `PASS` (`0` defects) |
+| **Mall of Asia Christmas Night** | `v0.1.0` | `16:9` & `9:16` | `44.2s` / `35.8s` | Separate auto-clustered Dec 16 episode | `-14.22 LUFS` | `PASS` (`0` defects) |
 
 ---
 
@@ -140,7 +143,7 @@ VidX/
 ## Quick Start & Verification
 
 ```bash
-# Run full unit & end-to-end integration test suite (16 tests)
+# Run full unit & end-to-end integration test suite (20 tests)
 uv run pytest
 
 # Inspect CLI commands
