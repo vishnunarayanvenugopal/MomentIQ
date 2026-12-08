@@ -1,0 +1,19 @@
+# Local-First Deep Editorial Context Configuration ($0.00 GCP Cost)
+
+local_vlm:
+  # Options:
+  # - mlx-community/Qwen3-VL-4B-Instruct-4bit (~2.6 GB RAM, fast ~35 tok/s on M4 Pro)
+  # - mlx-community/Qwen3-VL-8B-Instruct-4bit (~5.2 GB RAM, deeper reasoning)
+  # - mlx-community/Qwen2.5-VL-7B-Instruct-4bit
+  model_id: mlx-community/Qwen3-VL-4B-Instruct-4bit
+  max_tokens: 700
+  temperature: 0.1
+
+ocr:
+  enabled: true
+  recognition_level: accurate
+  min_confidence: 0.45
+
+episodes:
+  # Timestamp gap (hours) that automatically starts a new Trip / Outing Episode
+  gap_hours_new_episode: 3.0

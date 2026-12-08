@@ -1,0 +1,61 @@
+default_ih_fov: 196.0
+default_iv_fov: 196.0
+default_mount_roll: 0.0
+
+aspects:
+  "16:9":
+    width: 1280
+    height: 720
+    h_fov: 82.0
+    v_fov: 52.0
+  "9:16":
+    width: 720
+    height: 1280
+    h_fov: 66.0
+    v_fov: 100.0
+
+compass_directions:
+  - name: front_pov
+    yaw: 0.0
+    pitch: -2.0
+    roll: 0.0
+    seam_penalty: 0.0
+    role_prior: 0.12
+  - name: rear_selfie
+    yaw: 180.0
+    pitch: 14.0
+    roll: 0.0
+    seam_penalty: 0.0
+    role_prior: 0.10
+  - name: front_left
+    yaw: -55.0
+    pitch: 0.0
+    roll: -12.0
+    seam_penalty: 0.08
+    role_prior: -0.05
+  - name: front_right
+    yaw: 55.0
+    pitch: 0.0
+    roll: 12.0
+    seam_penalty: 0.08
+    role_prior: -0.03
+  - name: rear_left
+    yaw: -125.0
+    pitch: 2.0
+    roll: -12.0
+    seam_penalty: 0.10
+    role_prior: -0.08
+  - name: rear_right
+    yaw: 125.0
+    pitch: 2.0
+    roll: 12.0
+    seam_penalty: 0.08
+    role_prior: 0.0
+
+selection:
+  window_sec: 15.0
+  min_unobstructed_score: 0.35
+  min_secondary_view_score: 0.56
+  max_views_per_window: 2
+  min_yaw_separation_deg: 55.0
+  selector_backend: heuristic

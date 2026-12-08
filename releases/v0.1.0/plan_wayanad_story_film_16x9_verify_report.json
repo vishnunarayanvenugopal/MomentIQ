@@ -1,0 +1,15 @@
+{
+  "plan_id": "plan_wayanad_story_film_16x9",
+  "video_path": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/wayanad_story_film/06_render/plan_wayanad_story_film_16x9.mp4",
+  "cut_verify_sheet_path": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/wayanad_story_film/07_verify/plan_wayanad_story_film_16x9_cut_verify_sheet.jpg",
+  "timeline_ascii_path": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/wayanad_story_film/07_verify/plan_wayanad_story_film_16x9_timeline_ascii.txt",
+  "expected_duration_sec": 330.972,
+  "actual_duration_sec": 330.73,
+  "duration_delta_sec": 0.242,
+  "black_frame_events": 0,
+  "silence_events": 0,
+  "integrated_lufs": -13.99,
+  "true_peak_dbtp": -1.32,
+  "passed": true,
+  "defects": []
+}

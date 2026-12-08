@@ -1,0 +1,1138 @@
+"""Frontier-Guided Extended Director's Cut Multi-Act Story Film Compiler (`m04_director/story_film.py`, $0.00 GCP).
+
+Features:
+1. 32-Beat Extended Director's Cut Wayanad Film (~5 minutes, ZERO boring filler) + 15-Beat Highlight Reel (~2m 15s):
+   - Act 1: 6:57 AM Leaving Bangalore (heavy bags, mental clutter, handlebar sunrise, naive camp-anywhere dream, bridge bikers, harvest fields)
+   - Act 2: Entering Kerala Forest Reserve (wild elephants 10ft away, 3rd-person side-follow showing loaded saddlebags, 4K forest canopy, reality hits dream)
+   - Act 3: Tough Search & Rs. 500 Hilltop Lifeline (rocky trail climb, campsite gate relief, pink-lavender twilight unpacking & pitching tent + rainfly)
+   - Act 4: Starry Wayanad Valley & Tiger Tales (hundreds of town lights like stars below, campfire sparks, huddled friends, multi-cam tent lantern color switch)
+   - Act 5: Golden Sunrise, Camp Maggi & Dishwashing Reality ('Sun is coming' + 5.7s sunrise hold, candid cold morning tent hair, cooking & eating Maggi together, brutal utensil scrubbing)
+   - Act 6: Chechi's Homely Food & Rolling Out of Wayanad (huge river story, heartfelt praise for Chechi's food, riding out lighter & wiser)
+2. Dynamic 3-Movement Emotional Soundtrack (`build_three_movement_story_score`) crossfading smoothly across the narrative arc:
+   - Movement I (Acts 1-2, Road & Forest): `highway_ride_pulse`
+   - Movement II (Acts 3-4, Twilight Search, Starry Valley & Tiger Stories): `cinematic_vista_pad`
+   - Movement III (Acts 5-6, Golden Sunrise, Maggi & Chechi Farewell): `festive_warm_chill`
+3. Calm, Natural Indian-Accented English Storyteller (`hm_psi,hm_omega` on native `lang_code='h'` G2P @ `0.88x` speed)
+   with Audio-Led Elastic Pacing + Visual Payoff Holds and Teacher-to-Student SFT logging (`datasets/sft_director_pacing.jsonl`).
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal, Optional
+
+from vidx.core.cost_ledger import log_cost
+from vidx.core.schemas import (
+    AspectPreset,
+    CaptionCue,
+    ConversationPhrase,
+    EditPlan,
+    EnrichedShot,
+    FlatManifest,
+    MediaIndex,
+    TimelineClip,
+)
+from vidx.m03_intel.deep_local_context import parse_timestamp_from_video_id
+from vidx.m04_director.director import (
+    TransitionType,
+    _pick_motivated_transition,
+    _resolve_stream_path,
+    write_storyline_sample_markdown,
+)
+from vidx.m05_audio.audio import DEFAULT_MUSIC_PATH, build_kinetic_karaoke_cues
+from vidx.m05_audio.music_gen import ensure_mood_music_track
+from vidx.m05_audio.storyteller_tts import pre_synthesize_calm_narration
+
+SFT_PACING_DATASET = Path(__file__).resolve().parents[3] / "datasets" / "sft_director_pacing.jsonl"
+
+
+def _probe_file_duration(video_path: str) -> float:
+    res = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "quiet",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            video_path,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    try:
+        return float(res.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def _normalize_kerala_transcript(txt: str) -> str:
+    return txt.replace("Chachi", "Chechi").replace("chachi", "chechi")
+
+
+def _is_clear_english_or_intelligible_speech(shot: EnrichedShot) -> bool:
+    if shot.audio.regime not in {"SPEECH_PRIMARY", "SPEECH_MIXED"}:
+        return False
+    txt = shot.audio.transcript.strip()
+    words = [w for w in txt.split() if any(ch.isalpha() for ch in w)]
+    if len(words) < 3:
+        return False
+    uniq_ratio = len({w.lower() for w in words}) / float(len(words))
+    if uniq_ratio < 0.45:
+        return False
+    avg_conf = (
+        sum(p.confidence for p in shot.audio.phrases) / len(shot.audio.phrases)
+        if shot.audio.phrases
+        else 0.75
+    )
+    ascii_alpha = sum(1 for ch in txt if ch.isascii() and ch.isalpha())
+    total_alpha = max(1, sum(1 for ch in txt if ch.isalpha()))
+    if (ascii_alpha / total_alpha) < 0.85:
+        return False
+    return avg_conf >= 0.68
+
+
+def _is_clean_usable_shot(shot: EnrichedShot) -> bool:
+    low = shot.visual_summary.lower()
+    bad_markers = ("cropped", "occluded", "reject_defect", "black frame", "finger occludes", "blurred face")
+    if any(b in low for b in bad_markers):
+        return False
+    return shot.vqa_overall >= 0.48 and shot.duration_sec >= 2.0
+
+
+def _merge_split_stream_phrases(phrases: list[ConversationPhrase]) -> list[ConversationPhrase]:
+    """Coalesce identical phrase slices that were split across 15-second triage shot boundaries."""
+    if not phrases:
+        return []
+    ordered = sorted(phrases, key=lambda p: (p.start_sec, p.end_sec))
+    merged: list[ConversationPhrase] = [ordered[0].model_copy()]
+    for cur in ordered[1:]:
+        prev = merged[-1]
+        if prev.text.strip() == cur.text.strip() and cur.start_sec <= prev.end_sec + 0.25:
+            prev.end_sec = max(prev.end_sec, cur.end_sec)
+        else:
+            merged.append(cur.model_copy())
+    return merged
+
+
+def build_three_movement_story_score(
+    music_dir: Path,
+    out_wav: Path,
+    *,
+    m1_road_dur: float,
+    m2_night_dur: float,
+    m3_sunrise_dur: float,
+) -> Path:
+    """Build a continuous 3-movement emotional score matching the 3 emotional arcs of the Wayanad film."""
+    xf = 2.5
+    w1, _ = ensure_mood_music_track(music_dir, mood="highway_ride_pulse", duration_sec=max(30.0, m1_road_dur + xf + 4.0))
+    w2, _ = ensure_mood_music_track(music_dir, mood="cinematic_vista_pad", duration_sec=max(30.0, m2_night_dur + xf * 2 + 4.0))
+    w3, _ = ensure_mood_music_track(music_dir, mood="festive_warm_chill", duration_sec=max(30.0, m3_sunrise_dur + xf + 8.0))
+
+    d1 = max(6.0, m1_road_dur + xf * 0.5)
+    d2 = max(6.0, m2_night_dur + xf)
+    d3 = max(6.0, m3_sunrise_dur + xf * 0.5 + 4.0)
+
+    fc = (
+        f"[0:a]atrim=0:{d1:.3f},asetpts=PTS-STARTPTS[a1];"
+        f"[1:a]atrim=0:{d2:.3f},asetpts=PTS-STARTPTS[a2];"
+        f"[2:a]atrim=0:{d3:.3f},asetpts=PTS-STARTPTS[a3];"
+        f"[a1][a2]acrossfade=d={xf:.2f}:c1=tri:c2=tri[m12];"
+        f"[m12][a3]acrossfade=d={xf:.2f}:c1=tri:c2=tri[outa]"
+    )
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    res = subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(w1),
+            "-i",
+            str(w2),
+            "-i",
+            str(w3),
+            "-filter_complex",
+            fc,
+            "-map",
+            "[outa]",
+            "-c:a",
+            "pcm_s16le",
+            str(out_wav),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return out_wav if (res.returncode == 0 and out_wav.exists()) else w3
+
+
+def _log_sft_pacing_decision(record: dict) -> None:
+    SFT_PACING_DATASET.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"timestamp": datetime.now(timezone.utc).isoformat(), "teacher": "frontier_extended_director_v2", **record}
+    with SFT_PACING_DATASET.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(payload) + "\n")
+
+
+class CuratedBeat:
+    def __init__(
+        self,
+        *,
+        act_id: str,
+        movement: Literal[1, 2, 3],
+        chapter_badge: Optional[str],
+        stream_filename_hint: str,
+        fallback_shot_id: str,
+        preferred_in_sec: float,
+        min_visual_dur_sec: float,
+        payoff_hold_after_vo_sec: float = 1.65,
+        mode: Literal["storyteller", "dialogue", "scenic_swell"] = "storyteller",
+        storyteller_text: Optional[str] = None,
+        dialogue_override_window: Optional[tuple[float, float]] = None,
+        scenic_speed: float = 1.0,
+        transition_out: TransitionType = "xfade_fade",
+        transition_dur_sec: float = 0.45,
+        teacher_rationale: str = "",
+        include_in_reel: bool = False,
+    ) -> None:
+        self.act_id = act_id
+        self.movement = movement
+        self.chapter_badge = chapter_badge
+        self.stream_filename_hint = stream_filename_hint
+        self.fallback_shot_id = fallback_shot_id
+        self.preferred_in_sec = preferred_in_sec
+        self.min_visual_dur_sec = min_visual_dur_sec
+        self.payoff_hold_after_vo_sec = payoff_hold_after_vo_sec
+        self.mode = mode
+        self.storyteller_text = storyteller_text
+        self.dialogue_override_window = dialogue_override_window
+        self.scenic_speed = scenic_speed
+        self.transition_out = transition_out
+        self.transition_dur_sec = transition_dur_sec
+        self.teacher_rationale = teacher_rationale
+        self.include_in_reel = include_in_reel
+
+
+def _find_stream_and_shot(
+    beat: CuratedBeat,
+    flat_manifest: FlatManifest,
+    media_index: MediaIndex,
+    project_dir: Path,
+) -> tuple[Optional[str], Optional[str], Optional[EnrichedShot]]:
+    flat_dir = project_dir / "01_flat_streams"
+    shot_by_id = {s.shot_id: s for s in media_index.shots}
+
+    cand_file = flat_dir / beat.stream_filename_hint
+    if cand_file.exists():
+        resolved = str(cand_file.resolve())
+        fs_match = next((fs for fs in flat_manifest.flat_streams if Path(fs.flat_video_path).name == beat.stream_filename_hint), None)
+        shot_match = shot_by_id.get(beat.fallback_shot_id)
+        if shot_match is None and fs_match is not None:
+            shot_match = next((s for s in media_index.shots if s.stream_id == fs_match.stream_id), None)
+        return (fs_match.stream_id if fs_match else beat.fallback_shot_id), resolved, shot_match
+
+    if beat.fallback_shot_id in shot_by_id:
+        sh = shot_by_id[beat.fallback_shot_id]
+        sid, spath = _resolve_stream_path(flat_manifest, sh, AspectPreset.LANDSCAPE_16_9)
+        if spath and Path(spath).exists():
+            return sid, spath, sh
+    return None, None, None
+
+
+def compile_wayanad_story_film(
+    flat_manifest: FlatManifest,
+    media_index: MediaIndex,
+    project_dir: Path,
+    *,
+    format_preset: str = "youtube_vlog_16x9",
+) -> EditPlan:
+    """Compile the 32-Beat Extended Director's Cut Wayanad Story Film (~5m 00s) or 15-Beat Highlight Reel."""
+    t0 = time.perf_counter()
+    plan_dir = project_dir / "04_plan"
+    audio_dir = project_dir / "05_audio"
+    vo_cache_dir = audio_dir / "_vo_cache"
+    plan_dir.mkdir(parents=True, exist_ok=True)
+    audio_dir.mkdir(parents=True, exist_ok=True)
+
+    is_reel = format_preset == "insta_reel_9x16"
+    width, height = (720, 1280) if is_reel else (1280, 720)
+
+    curated_beats = [
+        # ==================== ACT 1: 6:57 AM LEAVING BANGALORE (6 BEATS, MOVEMENT I) ====================
+        CuratedBeat(
+            act_id="act1_bangalore_departure",
+            movement=1,
+            chapter_badge="6:57 AM · LEAVING BANGALORE",
+            stream_filename_hint="fs_a_b0970bee43_front_pov_s00_16x9.mp4",
+            fallback_shot_id="s_0068",
+            preferred_in_sec=2.0,
+            min_visual_dur_sec=7.4,
+            payoff_hold_after_vo_sec=1.6,
+            storyteller_text="Six fifty-seven in the morning. We rolled out of Bangalore with heavy bags, and honestly, even heavier thoughts crowding our heads.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Misty dawn highway establishing departure mood & mental clutter.",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act1_bangalore_departure",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_020_16x9.mp4",
+            fallback_shot_id="s_fs_020",
+            preferred_in_sec=4.0,
+            min_visual_dur_sec=7.0,
+            payoff_hold_after_vo_sec=1.6,
+            storyteller_text="Work, city noise, a hundred things to worry about — we just needed the open highway to breathe again.",
+            transition_out="xfade_smoothright",
+            transition_dur_sec=0.45,
+            teacher_rationale="FlowState 020 handlebar cockpit against pink-orange sunrise sky (jerk=0.03).",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act1_bangalore_departure",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_022_16x9.mp4",
+            fallback_shot_id="s_fs_022",
+            preferred_in_sec=11.0,
+            min_visual_dur_sec=7.6,
+            payoff_hold_after_vo_sec=1.7,
+            storyteller_text="We did not book a single stay. Our naive master plan was just to pitch a tent wherever we found open space.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="FlowState 022 over-helmet golden dawn push setting up the central naive-dream premise.",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act1_bangalore_departure",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_37a05b49cb_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0113",
+            preferred_in_sec=14.8,
+            min_visual_dur_sec=7.4,
+            payoff_hold_after_vo_sec=1.6,
+            storyteller_text="Looking back, it was a pretty foolish plan — yet with the morning sun behind our helmets, anything felt possible.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Two-up rider helmets silhouetted against blazing golden sun halo (jerk=0.22).",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act1_bangalore_departure",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_034b_16x9.mp4",
+            fallback_shot_id="s_fs_034b",
+            preferred_in_sec=9.5,
+            min_visual_dur_sec=6.0,
+            mode="scenic_swell",
+            scenic_speed=0.86,
+            transition_out="xfade_smoothright",
+            transition_dur_sec=0.45,
+            teacher_rationale="FlowState 034b cruising past fellow riders & red superbike on river bridge (jerk=0.00) — pure music swell.",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act1_bangalore_departure",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_a1d6732b9a_rear_right_s00_16x9.mp4",
+            fallback_shot_id="s_0145",
+            preferred_in_sec=4.0,
+            min_visual_dur_sec=7.2,
+            payoff_hold_after_vo_sec=1.6,
+            storyteller_text="Golden harvest fields and quiet village roads rolled by as Karnataka slowly gave way to the hills.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="Vibrant golden paddy fields & green harvester at t=13.5s (jerk=0.04).",
+            include_in_reel=False,
+        ),
+        # ==================== ACT 2: ENTERING KERALA · REALITY HITS THE DREAM (6 BEATS, MOVEMENT I) ====================
+        CuratedBeat(
+            act_id="act2_kerala_reality_hits",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_031_16x9.mp4",
+            fallback_shot_id="s_fs_031",
+            preferred_in_sec=12.0,
+            min_visual_dur_sec=6.8,
+            payoff_hold_after_vo_sec=1.5,
+            storyteller_text="By late morning, coconut palms lined the road and the flat highway began climbing toward the forest border.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="FlowState 031 coconut-palm countryside transition (jerk=0.00).",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act2_kerala_reality_hits",
+            movement=1,
+            chapter_badge="ENTERING KERALA · REALITY HITS",
+            stream_filename_hint="flowstate_042_16x9.mp4",
+            fallback_shot_id="s_fs_042",
+            preferred_in_sec=14.0,
+            min_visual_dur_sec=8.2,
+            payoff_hold_after_vo_sec=2.0,
+            storyteller_text="Riding through the wildlife reserve, wild elephants stood ten feet from our wheels — breathtaking, and our first wake-up call.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="FlowState 042 wild elephant right beside tarmac at t=17.9s (jerk=0.03).",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act2_kerala_reality_hits",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_043_16x9.mp4",
+            fallback_shot_id="s_fs_043",
+            preferred_in_sec=25.5,
+            min_visual_dur_sec=8.0,
+            payoff_hold_after_vo_sec=1.7,
+            storyteller_text="Look at all that luggage strapped around our bike — carrying a tent, stove, and utensils, still thinking we could camp anywhere.",
+            transition_out="xfade_smoothright",
+            transition_dur_sec=0.45,
+            teacher_rationale="FlowState 043 third-person side-follow revealing both riders + heavy black saddlebags & tail luggage!",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act2_kerala_reality_hits",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="a_656f54c582_passthrough.mp4",
+            fallback_shot_id="s_0291",
+            preferred_in_sec=4.0,
+            min_visual_dur_sec=7.8,
+            payoff_hold_after_vo_sec=1.8,
+            storyteller_text="The moment we crossed into Kerala, reality hit our dream hard. You cannot simply pitch a tent anywhere here.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="4K over-the-shoulder Kerala forest canopy tunnel (jerk=0.35).",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act2_kerala_reality_hits",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_047_16x9.mp4",
+            fallback_shot_id="s_fs_047",
+            preferred_in_sec=16.0,
+            min_visual_dur_sec=5.4,
+            mode="scenic_swell",
+            scenic_speed=0.88,
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="FlowState 047 noon Kerala winding forest border curves — music swell breath beat.",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act2_kerala_reality_hits",
+            movement=1,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_043_16x9.mp4",
+            fallback_shot_id="s_fs_043",
+            preferred_in_sec=45.0,
+            min_visual_dur_sec=7.8,
+            payoff_hold_after_vo_sec=1.7,
+            storyteller_text="Every single stretch was protected tiger forest, private estates, or steep mountain drops. Suddenly, we had nowhere to sleep.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.55,
+            teacher_rationale="Emotional turning point closing Movement I as reality overtakes the naive plan.",
+            include_in_reel=False,
+        ),
+        # ==================== ACT 3: TOUGH SEARCH & RS. 500 TWILIGHT TENT PITCH (5 BEATS, MOVEMENT II) ====================
+        CuratedBeat(
+            act_id="act3_tough_search_500rs_spot",
+            movement=2,
+            chapter_badge="THE RS. 500 HILLTOP LIFELINE",
+            stream_filename_hint="flowstate_055_16x9.mp4",
+            fallback_shot_id="s_fs_055",
+            preferred_in_sec=2.5,
+            min_visual_dur_sec=8.0,
+            payoff_hold_after_vo_sec=1.8,
+            storyteller_text="By late afternoon, finding a space got genuinely tough. We climbed narrow rocky trails, asking around as daylight faded.",
+            transition_out="xfade_smoothright",
+            transition_dur_sec=0.45,
+            teacher_rationale="FlowState 055 rocky uphill trail climb (jerk=0.07) entering Movement II atmospheric pad.",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act3_tough_search_500rs_spot",
+            movement=2,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_055_16x9.mp4",
+            fallback_shot_id="s_fs_055",
+            preferred_in_sec=24.0,
+            min_visual_dur_sec=7.8,
+            payoff_hold_after_vo_sec=1.9,
+            storyteller_text="Just before dark, one hilltop place finally gave us permission — five hundred rupees to pitch our tent.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.55,
+            teacher_rationale="FlowState 055 arriving right at the hilltop campsite gate.",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act3_tough_search_500rs_spot",
+            movement=2,
+            chapter_badge="6:15 PM · PITCHING CAMP ON THE CLIFF",
+            stream_filename_hint="flowstate_057_16x9.mp4",
+            fallback_shot_id="s_fs_057",
+            preferred_in_sec=15.0,
+            min_visual_dur_sec=8.4,
+            payoff_hold_after_vo_sec=1.9,
+            storyteller_text="Unloading those heavy bags on that windy cliff edge felt like pure relief. Under a pink twilight sky, our tent finally went up.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="FlowState 057 pink-lavender twilight wide shot unpacking saddlebags & raising tent poles overlooking valley (jerk=0.00)!",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act3_tough_search_500rs_spot",
+            movement=2,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_057_16x9.mp4",
+            fallback_shot_id="s_fs_057",
+            preferred_in_sec=50.5,
+            min_visual_dur_sec=5.4,
+            mode="scenic_swell",
+            scenic_speed=0.90,
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="Standing on the Wayanad cliff edge admiring the endless misty horizon at blue hour.",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act3_tough_search_500rs_spot",
+            movement=2,
+            chapter_badge=None,
+            stream_filename_hint="flowstate_057_16x9.mp4",
+            fallback_shot_id="s_fs_057",
+            preferred_in_sec=69.5,
+            min_visual_dur_sec=7.8,
+            payoff_hold_after_vo_sec=1.8,
+            storyteller_text="We pulled the outer rainfly tight before night fell, perched right above the entire Wayanad valley.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.65,
+            teacher_rationale="FlowState 057 draping rainfly over tent at 69.5-79s before dissolving into night.",
+            include_in_reel=False,
+        ),
+        # ==================== ACT 4: STARRY TOWN BELOW, TIGER STORIES & MULTI-CAM TENT LANTERN (5 BEATS, MOVEMENT II) ====================
+        CuratedBeat(
+            act_id="act4_starry_town_tiger_stories",
+            movement=2,
+            chapter_badge="WAYANAD NIGHT · SEA OF STARS",
+            stream_filename_hint="fs_a_9223ae292e_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0028",
+            preferred_in_sec=23.5,
+            min_visual_dur_sec=8.4,
+            payoff_hold_after_vo_sec=2.3,
+            storyteller_text="When darkness settled, the whole town far below lit up like a sea of stars. That magical view took our breath away.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.55,
+            teacher_rationale="Exact starry Wayanad valley panorama at 23.5-33s with 2.3s wonder hold.",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act4_starry_town_tiger_stories",
+            movement=2,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_d8afaa813b_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0026",
+            preferred_in_sec=0.6,
+            min_visual_dur_sec=8.0,
+            payoff_hold_after_vo_sec=1.8,
+            storyteller_text="Then came wild tiger stories around the campfire — leaving us half worried and half thrilled at every rustle in the dark.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="Glowing campfire sparks shooting up into dark forest canopy (jerk=0.49).",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act4_starry_town_tiger_stories",
+            movement=2,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_9223ae292e_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0031",
+            preferred_in_sec=36.5,
+            min_visual_dur_sec=7.6,
+            payoff_hold_after_vo_sec=1.6,
+            storyteller_text="Cold hill wind outside, dark forest all around, and friends huddled by the fire before zipping into the tent.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="Friends sitting cross-legged warming up beside glowing firepit at 36.5-45.5s (jerk=0.24).",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act4_starry_town_tiger_stories",
+            movement=2,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_6032a4e619_front_pov_s00_16x9.mp4",
+            fallback_shot_id="s_0040",
+            preferred_in_sec=0.0,
+            min_visual_dur_sec=4.8,
+            mode="dialogue",
+            dialogue_override_window=(0.0, 4.75),
+            transition_out="cut",
+            transition_dur_sec=0.0,
+            teacher_rationale="Multi-cam Angle A: speaking to camera inside tent ('It's like a color can switch').",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act4_starry_town_tiger_stories",
+            movement=2,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_6032a4e619_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0047",
+            preferred_in_sec=4.75,
+            min_visual_dur_sec=5.5,
+            mode="dialogue",
+            dialogue_override_window=(4.75, 10.6),
+            transition_out="xfade_fade",
+            transition_dur_sec=0.65,
+            teacher_rationale="Synchronized Multi-cam Angle B at t=4.75s: hand taps lantern switching cool white -> warm amber while saying 'It's very small but very effective'!",
+            include_in_reel=True,
+        ),
+        # ==================== ACT 5: GOLDEN SUNRISE, CAMP MAGGI & DISHWASHING STRUGGLE (6 BEATS, MOVEMENT III) ====================
+        CuratedBeat(
+            act_id="act5_sunrise_maggi_utensils",
+            movement=3,
+            chapter_badge="6:47 AM · WAYANAD SUNRISE",
+            stream_filename_hint="fs_a_781ddde5ef_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0060",
+            preferred_in_sec=23.2,
+            min_visual_dur_sec=9.2,
+            mode="dialogue",
+            dialogue_override_window=(23.2, 32.5),
+            transition_out="xfade_fade",
+            transition_dur_sec=0.60,
+            teacher_rationale="'Sun is coming' at 25.0-26.5s followed by 6.0s calm golden sunrise hold as Movement III uplifts.",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act5_sunrise_maggi_utensils",
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_40f9b836b9_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0226",
+            preferred_in_sec=1.2,
+            min_visual_dur_sec=7.4,
+            payoff_hold_after_vo_sec=1.6,
+            storyteller_text="Crawling out of the tent into that freezing hill breeze with messy morning hair — sleepy, cold, and grinning.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Relatable candid morning bedhead hair & hoodie pull-up reaction right out of the tent (jerk=0.38).",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act5_sunrise_maggi_utensils",
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_3907c82893_front_pov_s00_16x9.mp4",
+            fallback_shot_id="s_0064",
+            preferred_in_sec=0.0,
+            min_visual_dur_sec=7.0,
+            payoff_hold_after_vo_sec=1.6,
+            storyteller_text="Watching that first warm sunlight touch the mountain ridges made every tough mile from Bangalore worth it.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Warm morning sun on face at cliffside camp.",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act5_sunrise_maggi_utensils",
+            movement=3,
+            chapter_badge="HILLTOP MAGGI & CAMP UTENSILS",
+            stream_filename_hint="fs_a_f3440502b1_front_pov_s00_16x9.mp4",
+            fallback_shot_id="s_0066",
+            preferred_in_sec=0.0,
+            min_visual_dur_sec=7.2,
+            payoff_hold_after_vo_sec=1.7,
+            storyteller_text="Out came our camp utensils — cooking steaming hot Maggi right outside our tent in the morning mist.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Close-up cooking Maggi in utensils beside tent (smooth slow-mo extension, jerk=0.06).",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act5_sunrise_maggi_utensils",
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_60882ed7d2_front_pov_s00_16x9.mp4",
+            fallback_shot_id="s_0183",
+            preferred_in_sec=58.0,
+            min_visual_dur_sec=8.0,
+            payoff_hold_after_vo_sec=1.9,
+            storyteller_text="Sitting cross-legged on that hillside sharing hot Maggi and morning tea — no five-star hotel could ever beat this breakfast.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="Both friends sitting face-to-face outside the blue tent eating hot Maggi & sipping camp cups (jerk=0.00)!",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act5_sunrise_maggi_utensils",
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_772bb7dfba_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0272",
+            preferred_in_sec=168.0,
+            min_visual_dur_sec=8.0,
+            payoff_hold_after_vo_sec=1.9,
+            storyteller_text="Seriously though, nobody warns you how tough scrubbing sticky Maggi utensils in cold mountain water really is.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="Comedic reality beat scrubbing sticky Maggi utensils crouched beside tent (jerk=0.00).",
+            include_in_reel=False,
+        ),
+        # ==================== ACT 6: CHECHI'S HOMELY FOOD & LEAVING WAYANAD (4 BEATS, MOVEMENT III) ====================
+        CuratedBeat(
+            act_id="act6_leaving_wayanad",
+            movement=3,
+            chapter_badge="PACKING UP · LEAVING WAYANAD",
+            stream_filename_hint="fs_a_772bb7dfba_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0270",
+            preferred_in_sec=117.5,
+            min_visual_dur_sec=7.2,
+            payoff_hold_after_vo_sec=1.6,
+            storyteller_text="With utensils finally clean and the tent packed tight, we rode down into town for a proper warm meal.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="Morning sunflare shining behind the tent as camp wraps up (jerk=0.00).",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act6_leaving_wayanad",
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_8928943247_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0286",
+            preferred_in_sec=4.0,
+            min_visual_dur_sec=9.5,
+            mode="dialogue",
+            dialogue_override_window=(4.0, 13.85),
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Live conversation #1 with Chechi pointing out the huge river nearby ('Here, there is a huge river, a big river!').",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act6_leaving_wayanad",
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_8928943247_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0287",
+            preferred_in_sec=19.8,
+            min_visual_dur_sec=9.6,
+            mode="dialogue",
+            dialogue_override_window=(19.8, 29.6),
+            transition_out="xfade_fade",
+            transition_dur_sec=0.55,
+            teacher_rationale="Clean live praise for Chechi's homely food (skipping 14-19.8s stutter, adding 2.0s warm smiling hold at 27.7-29.6s!).",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act6_leaving_wayanad",
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_33e0007cec_front_pov_s00_16x9.mp4",
+            fallback_shot_id="s_0289",
+            preferred_in_sec=0.2,
+            min_visual_dur_sec=9.4,
+            payoff_hold_after_vo_sec=2.6,
+            storyteller_text="We left Bangalore weighed down by luggage and worries — and rolled out of Wayanad lighter, happier, and carrying a story for life.",
+            transition_out="cut",
+            transition_dur_sec=0.0,
+            teacher_rationale="Stabilized departure shot outside Homely Food rolling back onto sunlit Wayanad road with 2.6s closing hold.",
+            include_in_reel=True,
+        ),
+    ]
+
+    active_beats = [b for b in curated_beats if (b.include_in_reel or not is_reel)]
+    resolved_probe = [_find_stream_and_shot(b, flat_manifest, media_index, project_dir) for b in active_beats]
+    if not any(p[1] is not None for p in resolved_probe):
+        return compile_christmas_mall_video(flat_manifest, media_index, project_dir, format_preset=format_preset)
+
+    clips: list[TimelineClip] = []
+    captions: list[CaptionCue] = []
+    timeline_cursor = 0.0
+    movement_durs: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0}
+
+    valid_entries: list[tuple[CuratedBeat, str, str, Optional[EnrichedShot]]] = [
+        (b, sid, spath, sh)
+        for b, (sid, spath, sh) in zip(active_beats, resolved_probe)
+        if sid is not None and spath is not None
+    ]
+
+    for idx, (beat, stream_id, src_path, shot_obj) in enumerate(valid_entries):
+        is_last = idx == len(valid_entries) - 1
+        trans: TransitionType = "cut" if is_last else beat.transition_out
+        trans_dur = 0.0 if is_last else beat.transition_dur_sec
+        xfade_extra = trans_dur if trans.startswith("xfade_") else 0.0
+
+        file_dur = _probe_file_duration(src_path) or (shot_obj.end_sec if shot_obj else 15.0)
+        seg_id = f"seg_{idx + 1:02d}"
+        lead_in = 0.36 if idx == 0 else 0.32
+
+        use_live_speech = False
+        vo_text: Optional[str] = None
+        cap_beat: Optional[str] = None
+        clip_speed = 1.0
+
+        if beat.mode == "dialogue" and beat.dialogue_override_window is not None:
+            use_live_speech = True
+            t_in = round(max(0.0, min(beat.dialogue_override_window[0], file_dur - 1.5)), 3)
+            t_out = round(min(file_dur, beat.dialogue_override_window[1] + xfade_extra), 3)
+            played_dur = t_out - t_in
+            eff_dur = played_dur - xfade_extra
+
+            raw_stream_phrases: list[ConversationPhrase] = []
+            for s_cand in media_index.shots:
+                if s_cand.stream_id == stream_id:
+                    raw_stream_phrases.extend(s_cand.audio.phrases)
+            coalesced = _merge_split_stream_phrases(raw_stream_phrases or (shot_obj.audio.phrases if shot_obj else []))
+            overlapping = [
+                p for p in coalesced if p.end_sec > t_in + 0.15 and p.start_sec < t_out - 0.15
+            ]
+            if overlapping:
+                for p_idx, phr in enumerate(overlapping):
+                    clean_phr = _normalize_kerala_transcript(phr.text)
+                    rel_s = max(0.08, phr.start_sec - t_in)
+                    rel_e = min(eff_dur - 0.15, phr.end_sec - t_in)
+                    if rel_e - rel_s >= 0.30:
+                        captions.extend(
+                            build_kinetic_karaoke_cues(
+                                clean_phr,
+                                seg_id=f"{seg_id}_p{p_idx}",
+                                window_start_sec=timeline_cursor + rel_s,
+                                spoken_dur_sec=rel_e - rel_s,
+                                speaker="conversation",
+                            )
+                        )
+                cap_beat = _normalize_kerala_transcript(" ".join(p.text for p in overlapping))
+        elif beat.mode == "scenic_swell" or not beat.storyteller_text:
+            clip_speed = beat.scenic_speed
+            desired_played = beat.min_visual_dur_sec + xfade_extra
+            needed_raw = desired_played * clip_speed
+            t_in = round(max(0.0, min(beat.preferred_in_sec, max(0.0, file_dur - needed_raw))), 3)
+            t_out = round(min(file_dur, t_in + needed_raw), 3)
+            played_dur = (t_out - t_in) / clip_speed
+            eff_dur = played_dur - xfade_extra
+        else:
+            vo_text = beat.storyteller_text
+            _, calm_vo_dur, _ = pre_synthesize_calm_narration(vo_text, vo_cache_dir)
+            hold_sec = max(1.15, beat.payoff_hold_after_vo_sec * (0.78 if is_reel else 1.0))
+            desired_eff_dur = max(beat.min_visual_dur_sec * (0.82 if is_reel else 1.0), lead_in + calm_vo_dur + hold_sec)
+            desired_played = desired_eff_dur + xfade_extra
+
+            avail_from_pref = max(0.5, file_dur - beat.preferred_in_sec)
+            if avail_from_pref >= desired_played:
+                t_in = round(beat.preferred_in_sec, 3)
+                t_out = round(t_in + desired_played, 3)
+                clip_speed = 1.0
+            elif file_dur >= desired_played:
+                t_in = round(max(0.0, file_dur - desired_played), 3)
+                t_out = round(file_dur, 3)
+                clip_speed = 1.0
+            else:
+                t_in = round(beat.preferred_in_sec if beat.preferred_in_sec < file_dur * 0.3 else 0.0, 3)
+                t_out = round(file_dur, 3)
+                clip_speed = round(max(0.62, min(1.0, (t_out - t_in) / desired_played)), 4)
+
+            played_dur = (t_out - t_in) / clip_speed
+            eff_dur = played_dur - xfade_extra
+
+            captions.extend(
+                build_kinetic_karaoke_cues(
+                    vo_text,
+                    seg_id=seg_id,
+                    window_start_sec=timeline_cursor + lead_in,
+                    spoken_dur_sec=calm_vo_dur,
+                    speaker="storyteller",
+                )
+            )
+            cap_beat = vo_text
+
+        if beat.chapter_badge:
+            captions.append(
+                CaptionCue(
+                    cue_id=f"cue_{seg_id}_chapter",
+                    start_sec=round(timeline_cursor + 0.14, 3),
+                    end_sec=round(timeline_cursor + min(2.70, max(1.4, eff_dur - 0.25)), 3),
+                    text=beat.chapter_badge,
+                    speaker="title",
+                    style="chapter_stamp",
+                )
+            )
+
+        _log_sft_pacing_decision(
+            {
+                "project": media_index.project,
+                "format": format_preset,
+                "segment_id": seg_id,
+                "act_id": beat.act_id,
+                "movement": beat.movement,
+                "source_file": Path(src_path).name,
+                "in_sec": t_in,
+                "out_sec": t_out,
+                "speed": clip_speed,
+                "played_eff_dur_sec": round(eff_dur, 3),
+                "mode": beat.mode,
+                "rationale": beat.teacher_rationale,
+            }
+        )
+
+        movement_durs[beat.movement] = movement_durs.get(beat.movement, 0.0) + eff_dur
+        timeline_cursor += eff_dur
+        clips.append(
+            TimelineClip(
+                segment_id=seg_id,
+                shot_id=shot_obj.shot_id if shot_obj else beat.fallback_shot_id,
+                stream_id=stream_id,
+                sync_group_id=shot_obj.sync_group_id if shot_obj else f"sg_{seg_id}",
+                view_role=shot_obj.view_role if shot_obj else "passthrough_flat",
+                source_path=src_path,
+                in_sec=t_in,
+                out_sec=t_out,
+                speed=clip_speed,
+                has_original_speech=use_live_speech,
+                voiceover_text=vo_text,
+                whats_happening=shot_obj.visual_summary if shot_obj else beat.teacher_rationale,
+                audio_mode="dialogue" if use_live_speech else "cinematic_ambient",
+                transition_out=trans,
+                transition_dur_sec=trans_dur,
+                caption_beat=cap_beat,
+            )
+        )
+
+    plan_id = "plan_wayanad_reel_9x16" if is_reel else "plan_wayanad_story_film_16x9"
+    score_wav = build_three_movement_story_score(
+        DEFAULT_MUSIC_PATH.parent,
+        audio_dir / f"{plan_id}_3movement_score.wav",
+        m1_road_dur=movement_durs[1],
+        m2_night_dur=movement_durs[2],
+        m3_sunrise_dur=movement_durs[3],
+    )
+
+    title = (
+        "Wayanad Rs. 500 Cliff Tent, Tiger Tales & Sunrise Maggi (Director's Reel)"
+        if is_reel
+        else "Bangalore to Wayanad (Extended Director's Cut) — Heavy Bags, Wild Elephants & A Rs. 500 Starry Tent"
+    )
+    plan = EditPlan(
+        project=media_index.project,
+        plan_id=plan_id,
+        story_id="wayanad_extended_directors_cut_v2",
+        title=title,
+        format_preset=format_preset,  # type: ignore[arg-type]
+        width=width,
+        height=height,
+        fps=30.0,
+        target_lufs=-14.0,
+        music_track_path=str(score_wav.resolve()),
+        music_mood="3_movement_dynamic_score (highway_pulse -> twilight_vista_pad -> sunrise_warm_chill)",
+        music_bpm=96.0,
+        enable_auto_vo_when_silent=True,
+        clips=clips,
+        captions=captions,
+        retention_notes=[
+            "32-Beat Extended Director's Cut (~5m) weaving 12 native Insta360 FlowState 4K exports + multi-cam camp & real conversations",
+            "3-Movement Dynamic Emotional Soundtrack evolving across Highway -> Twilight/Starry Night -> Golden Sunrise & Farewell",
+            "Synchronized Multi-Cam Tent Lantern Cutaway + Eating Maggi Together + Twilight Cliff Tent Pitching + Saddlebags Side-Follow",
+            "Calm Indian-accented neural Storyteller (`hm_psi,hm_omega`, `lang_code='h'`, 0.88x) with generous visual payoff holds",
+        ],
+    )
+    (plan_dir / f"{plan_id}.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+    write_storyline_sample_markdown(plan, plan_dir / f"{plan_id}_storyline.md")
+
+    log_cost(
+        project_dir / "cost_ledger.jsonl",
+        stage="m04_extended_director",
+        provider="in_session_frontier_model_zero_gcp",
+        operation=f"compile_{plan_id}",
+        wall_sec=time.perf_counter() - t0,
+        metadata={"clips": len(clips), "captions": len(captions), "total_est_sec": round(timeline_cursor, 2)},
+    )
+    return plan
+
+
+def compile_christmas_mall_video(
+    flat_manifest: FlatManifest,
+    media_index: MediaIndex,
+    project_dir: Path,
+    *,
+    format_preset: str = "youtube_vlog_16x9",
+) -> EditPlan:
+    """Compile a dedicated, calm-paced Dec 16 Phoenix Mall of Asia Christmas Night video."""
+    t0 = time.perf_counter()
+    plan_dir = project_dir / "04_plan"
+    vo_cache_dir = project_dir / "05_audio" / "_vo_cache"
+    plan_dir.mkdir(parents=True, exist_ok=True)
+
+    is_reel = format_preset == "insta_reel_9x16"
+    target_aspect = AspectPreset.VERTICAL_9_16 if is_reel else AspectPreset.LANDSCAPE_16_9
+    width, height = (720, 1280) if is_reel else (1280, 720)
+    mood, bpm = "festive_warm_chill", 96.0
+    music_wav, _ = ensure_mood_music_track(DEFAULT_MUSIC_PATH.parent, mood=mood, duration_sec=120.0)
+
+    asset_dt_map = {a.asset_id: parse_timestamp_from_video_id(a.filename) for a in flat_manifest.parent_assets}
+    usable = [s for s in media_index.shots if _is_clean_usable_shot(s)]
+    usable.sort(
+        key=lambda s: (
+            _is_clear_english_or_intelligible_speech(s),
+            s.view_role == "front_pov",
+            s.interest_score,
+        ),
+        reverse=True,
+    )
+
+    max_clips = 5 if is_reel else 6
+    chosen_shots: list[EnrichedShot] = []
+    seen_parents: set[str] = set()
+    for s in usable:
+        if len(chosen_shots) >= max_clips:
+            break
+        if s.parent_asset_id not in seen_parents:
+            chosen_shots.append(s)
+            seen_parents.add(s.parent_asset_id)
+    for s in usable:
+        if len(chosen_shots) >= max_clips:
+            break
+        if s not in chosen_shots:
+            chosen_shots.append(s)
+
+    chosen_shots.sort(key=lambda s: ((asset_dt_map.get(s.parent_asset_id) or datetime.min).isoformat(), s.start_sec))
+
+    story_lines = [
+        "December nights in Bangalore feel magical when the Christmas lights come alive at Mall of Asia.",
+        "Walking under the towering holiday tree and glowing arches felt like a winter carnival.",
+        None,
+        "Inside the grand atrium, chandeliers and festive lights filled the entire plaza.",
+        "Just a warm, unforgettable Christmas night out with friends.",
+    ]
+
+    clips: list[TimelineClip] = []
+    captions: list[CaptionCue] = []
+    timeline_cursor = 0.0
+
+    if chosen_shots:
+        captions.append(
+            CaptionCue(
+                cue_id="cue_seg_01_title",
+                start_sec=0.14,
+                end_sec=2.50,
+                text="MALL OF ASIA · CHRISTMAS NIGHT",
+                speaker="title",
+                style="hook_title",
+            )
+        )
+
+    for idx, chosen in enumerate(chosen_shots):
+        stream_id, src_path = _resolve_stream_path(flat_manifest, chosen, target_aspect)
+        if not src_path:
+            continue
+        file_dur = _probe_file_duration(src_path) or chosen.end_sec
+        next_role = chosen_shots[idx + 1].view_role if idx + 1 < len(chosen_shots) else ""
+        trans, trans_dur = _pick_motivated_transition(idx, len(chosen_shots), chosen.view_role, next_role)
+        xfade_extra = trans_dur if trans.startswith("xfade_") else 0.0
+        seg_id = f"seg_{idx + 1:02d}"
+        lead_in = 0.34
+
+        has_sp = _is_clear_english_or_intelligible_speech(chosen)
+        vo_text = None if has_sp else (story_lines[idx] if idx < len(story_lines) else None)
+        cap_beat = None
+        clip_speed = 1.0
+
+        if vo_text:
+            _, calm_dur, _ = pre_synthesize_calm_narration(vo_text, vo_cache_dir)
+            desired_played = lead_in + calm_dur + 1.5 + xfade_extra
+        else:
+            calm_dur = 0.0
+            desired_played = (4.5 if is_reel else 5.6) + xfade_extra
+
+        t_in = round(chosen.start_sec, 3)
+        avail = max(0.5, file_dur - t_in)
+        if avail >= desired_played:
+            t_out = round(t_in + desired_played, 3)
+        else:
+            t_out = round(file_dur, 3)
+            clip_speed = round(max(0.68, min(1.0, avail / desired_played)), 4)
+
+        eff_dur = ((t_out - t_in) / clip_speed) - xfade_extra
+
+        if has_sp:
+            txt = chosen.audio.transcript.strip()
+            captions.extend(
+                build_kinetic_karaoke_cues(
+                    txt,
+                    seg_id=seg_id,
+                    window_start_sec=timeline_cursor + 0.14,
+                    spoken_dur_sec=max(0.8, eff_dur - 0.8),
+                    speaker="conversation",
+                )
+            )
+            cap_beat = txt
+        elif vo_text:
+            captions.extend(
+                build_kinetic_karaoke_cues(
+                    vo_text,
+                    seg_id=seg_id,
+                    window_start_sec=timeline_cursor + lead_in,
+                    spoken_dur_sec=calm_dur,
+                    speaker="storyteller",
+                )
+            )
+            cap_beat = vo_text
+
+        timeline_cursor += eff_dur
+        clips.append(
+            TimelineClip(
+                segment_id=seg_id,
+                shot_id=chosen.shot_id,
+                stream_id=stream_id,
+                sync_group_id=chosen.sync_group_id,
+                view_role=chosen.view_role,
+                source_path=src_path,
+                in_sec=t_in,
+                out_sec=t_out,
+                speed=clip_speed,
+                has_original_speech=has_sp,
+                voiceover_text=vo_text,
+                whats_happening=shot_obj.visual_summary if (shot_obj := chosen) else "",
+                audio_mode="dialogue" if has_sp else "cinematic_ambient",
+                transition_out=trans,
+                transition_dur_sec=trans_dur,
+                caption_beat=cap_beat,
+            )
+        )
+
+    plan_id = "plan_christmas_night_reel_9x16" if is_reel else "plan_christmas_night_vlog_16x9"
+    plan = EditPlan(
+        project=media_index.project,
+        plan_id=plan_id,
+        story_id="christmas_mall_of_asia_night",
+        title="Mall of Asia Christmas Lights Night Out",
+        format_preset=format_preset,  # type: ignore[arg-type]
+        width=width,
+        height=height,
+        fps=30.0,
+        target_lufs=-14.0,
+        music_track_path=str(music_wav.resolve()),
+        music_mood=mood,
+        music_bpm=bpm,
+        enable_auto_vo_when_silent=True,
+        clips=clips,
+        captions=captions,
+    )
+    (plan_dir / f"{plan_id}.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+    write_storyline_sample_markdown(plan, plan_dir / f"{plan_id}_storyline.md")
+    log_cost(
+        project_dir / "cost_ledger.jsonl",
+        stage="m04_christmas_director",
+        provider="local_christmas_director",
+        operation=f"compile_{plan_id}",
+        wall_sec=time.perf_counter() - t0,
+        metadata={"clips": len(clips)},
+    )
+    return plan

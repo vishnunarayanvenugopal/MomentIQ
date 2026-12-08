@@ -1,0 +1,69 @@
+# Generic Phase 1 Reframe & Multi-View Extraction Presets
+# Calibrated from Phase 1 real-footage evaluation (bike_trip_real_eval).
+
+default_ih_fov: 196.0
+default_iv_fov: 196.0
+
+# Mount-level horizon roll offset (degrees). Set 0.0 for level mounts, or calibrate per mount.
+default_mount_roll: 0.0
+
+aspects:
+  "16:9":
+    width: 1280
+    height: 720
+    h_fov: 82.0
+    v_fov: 52.0
+  "9:16":
+    width: 720
+    height: 1280
+    h_fov: 66.0
+    v_fov: 100.0
+
+# Seam-safe 6-direction compass avoiding the +/-90 deg dual-fisheye stitch boundary
+# `role_prior` gently favors primary narrative angles (road ahead, subject/rider) over noisy roadside clutter
+compass_directions:
+  - name: front_pov
+    yaw: 0.0
+    pitch: -2.0
+    roll: 0.0
+    seam_penalty: 0.0
+    role_prior: 0.12
+  - name: rear_selfie
+    yaw: 180.0
+    pitch: 14.0
+    roll: 0.0
+    seam_penalty: 0.0
+    role_prior: 0.10
+  - name: front_left
+    yaw: -55.0
+    pitch: 0.0
+    roll: -12.0
+    seam_penalty: 0.08
+    role_prior: -0.05
+  - name: front_right
+    yaw: 55.0
+    pitch: 0.0
+    roll: 12.0
+    seam_penalty: 0.08
+    role_prior: -0.03
+  - name: rear_left
+    yaw: -125.0
+    pitch: 2.0
+    roll: -12.0
+    seam_penalty: 0.10
+    role_prior: -0.08
+  - name: rear_right
+    yaw: 125.0
+    pitch: 2.0
+    roll: 12.0
+    seam_penalty: 0.08
+    role_prior: 0.0
+
+selection:
+  window_sec: 5.0
+  min_unobstructed_score: 0.35
+  min_secondary_view_score: 0.55
+  max_views_per_window: 3
+  min_yaw_separation_deg: 50.0
+  # Selector backend: "heuristic" ($0 local CV + role priors) | "gemini_flash" (1-image VLM) | "mlx_vlm" (local VLM)
+  selector_backend: heuristic

@@ -1,0 +1,28 @@
+# Generic Phase 2 Shot Segmentation & VQA Calibration Config
+# Auto-tuned by `vidx triage-feedback`.
+
+segmentation:
+  # Sample rate (fps) for fast scene-cut scanning
+  scan_fps: 2.0
+  # HSV histogram Bhattacharyya distance threshold for detecting a hard scene cut (0.0-1.0)
+  cut_threshold: 0.42
+  # Minimum shot length (seconds) to avoid micro-fragments
+  min_shot_sec: 1.5
+  # Subdivide unbroken long takes into addressable atomic shots of at most this duration
+  max_shot_sec: 15.0
+
+vqa:
+  # Shots exceeding black_ratio_max are quarantined as black/obstructed
+  black_ratio_max: 0.75
+  # Shots below min_sharpness are quarantined as severely blurry
+  min_sharpness: 0.08
+  # Shots below min_exposure (too dark or blown out) are quarantined
+  min_exposure: 0.15
+  # Overall minimum VQA score to keep
+  min_overall_vqa: 0.25
+
+contact_sheet:
+  cols: 4
+  rows: 4
+  tile_width: 320
+  tile_height: 180

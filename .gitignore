@@ -1,0 +1,35 @@
+# Python & Virtual Environments
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# macOS / OS
+.DS_Store
+._*
+
+# Local Media, Generated Audio Beds & Project Renders (kept on disk, excluded from Git)
+projects/
+media_sets/
+samples_demo/
+samples_drive/
+assets/music_library/*.wav
+assets/music_library/*.mp3
+*.mp4
+*.mov
+*.insv
+*.lrv
+*.wav
+*.aiff
+
+# Secrets & Credentials
+.env
+.env.*
+*credentials*.json
+*token*.json
