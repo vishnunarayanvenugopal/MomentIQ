@@ -305,16 +305,17 @@ def _extract_flat_clip(
             fov_part += f":v_fov={recipe.v_fov}"
         v360_expr = (
             f"{pre_filter}v360={v360_in}:output=flat:{fov_part}:"
-            f"yaw={kf.yaw}:pitch={kf.pitch}:roll={kf.roll}:w={width}:h={height}[vout]"
+            f"yaw={kf.yaw}:pitch={kf.pitch}:roll={kf.roll}:w={width}:h={height}:interp=lanczos[vout]"
         )
         filter_args = ["-filter_complex", v360_expr, "-map", "[vout]"]
         if has_audio:
             filter_args += ["-map", "0:a:0?"]
 
+    target_br = "12000k" if max(width, height) >= 1920 else "7500k"
     # Prefer Apple Silicon hardware encoder; fall back cleanly to libx264 if unavailable
     for vcodec_args in (
-        ["-c:v", "h264_videotoolbox", "-b:v", "4500k", "-pix_fmt", "yuv420p"],
-        ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p"],
+        ["-c:v", "h264_videotoolbox", "-b:v", target_br, "-pix_fmt", "yuv420p"],
+        ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"],
     ):
         cmd = [
             "ffmpeg",
@@ -367,8 +368,17 @@ def run_reframe_pipeline(
         if asset.projection_type in {ProjectionType.CORRUPT, ProjectionType.AUDIO_ONLY}:
             continue
 
-        # Prefer lightweight paired proxy (.lrv) for Stage 1 extraction when available
-        src_path = Path(asset.proxy_local_path or asset.local_path)
+        # Use lightweight proxy (.lrv) ONLY for fast compass window probing; ALWAYS extract master FlatStreams
+        # from the full-resolution .insv (`asset.local_path`) when available so 1080p renders never upscale 350px LRV crops!
+        local_master = Path(asset.local_path)
+        has_hires_master = local_master.exists() and not local_master.name.lower().endswith(".lrv")
+        probe_src_path = Path(asset.proxy_local_path) if (asset.proxy_local_path and Path(asset.proxy_local_path).exists()) else local_master
+        src_path = local_master if has_hires_master else probe_src_path
+        probe_projection = (
+            ProjectionType.DFISHEYE_SINGLE_STREAM
+            if probe_src_path.name.lower().endswith(".lrv") and asset.projection_type == ProjectionType.DFISHEYE_DUAL_STREAM
+            else asset.projection_type
+        )
         sync_group_id = f"sg_{asset.asset_id}"
 
         # Case 1: Standard flat video -> 1:1 clean passthrough
@@ -423,8 +433,8 @@ def run_reframe_pipeline(
             t_mid = round((w_start + w_end) / 2.0, 3)
 
             probed = probe_compass_window(
-                src_path,
-                asset.projection_type,
+                probe_src_path,
+                probe_projection,
                 t_mid,
                 directions,
                 ih_fov=ih_fov,

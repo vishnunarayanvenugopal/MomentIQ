@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 from vidx.core.cost_ledger import log_cost
 from vidx.core.schemas import CaptionCue, EditPlan, RenderOutput
 from vidx.m06_render.color import build_clip_color_grade_filter
+from vidx.m06_render.vfx import DECLARATIVE_VFX_MODES, ensure_rendered_vfx_clip
 from vidx.m01_ingest.ingest import probe_media
 
 XFADE_MAP = {
@@ -100,10 +101,15 @@ def render_caption_overlay_png(cue: CaptionCue, width: int, height: int, out_png
     else:
         # Creator-style kinetic karaoke caption: bold heavy display typography, crisp black stroke + drop shadow,
         # and warm gold keyword emphasis (or cyan-mint highlight for live real-person conversation!)
-        font_size = int(width * 0.064) if is_vertical else int(height * 0.068)
-        font = _load_font(max(26, font_size), badge=False)
-        stroke_w = max(3, round(font_size * 0.10))
-        shadow_off = max(2, round(font_size * 0.06))
+        is_live_dialogue = cue.speaker == "conversation"
+        font_size = (
+            (int(width * 0.062) if is_vertical else int(height * 0.062))
+            if is_live_dialogue
+            else (int(width * 0.052) if is_vertical else int(height * 0.050))
+        )
+        font = _load_font(max(24, font_size), badge=not is_live_dialogue)
+        stroke_w = max(3, round(font_size * 0.11))
+        shadow_off = max(2, round(font_size * 0.065))
 
         words = [w for w in cue.text.strip().split() if w]
         max_line_px = int(width * (0.84 if is_vertical else 0.78))
@@ -124,21 +130,23 @@ def render_caption_overlay_png(cue: CaptionCue, width: int, height: int, out_png
 
         line_h = int(font_size * 1.24)
         total_h = line_h * len(lines)
-        center_y = int(height * (0.76 if is_vertical else 0.82))
+        center_y = int(height * ((0.77 if is_live_dialogue else 0.82) if is_vertical else (0.83 if is_live_dialogue else 0.87)))
         start_y = center_y - total_h // 2
 
         target_hl = _clean_token(cue.highlight_word or "")
-        accent_color = (110, 242, 255, 255) if cue.speaker == "conversation" else (255, 214, 68, 255)
+        accent_color = (110, 242, 255, 255) if is_live_dialogue else (255, 218, 82, 255)
         highlighted_once = False
 
-        # Subtle soft-edged dark scrim behind text for effortless readability even over bright sky/headlights
-        max_lw = max((int(draw.textlength(" ".join(ln), font=font)) for ln in lines), default=0)
-        scrim_pad_x, scrim_pad_y = 24, 10
-        sx0 = (width - max_lw) // 2 - scrim_pad_x
-        sy0 = start_y - scrim_pad_y
-        sx1 = (width + max_lw) // 2 + scrim_pad_x
-        sy1 = start_y + total_h + scrim_pad_y
-        draw.rounded_rectangle([sx0, sy0, sx1, sy1], radius=18, fill=(8, 10, 14, 118))
+        # Keep dark frosted glass scrim ONLY for live on-camera human conversation;
+        # Narrator VO renders as a sleek boxless cinema lower-third so handlebars, fire, and scenery stay unobstructed!
+        if is_live_dialogue:
+            max_lw = max((int(draw.textlength(" ".join(ln), font=font)) for ln in lines), default=0)
+            scrim_pad_x, scrim_pad_y = 24, 10
+            sx0 = (width - max_lw) // 2 - scrim_pad_x
+            sy0 = start_y - scrim_pad_y
+            sx1 = (width + max_lw) // 2 + scrim_pad_x
+            sy1 = start_y + total_h + scrim_pad_y
+            draw.rounded_rectangle([sx0, sy0, sx1, sy1], radius=18, fill=(8, 10, 14, 128))
 
         for l_idx, ln_words in enumerate(lines):
             line_str = " ".join(ln_words)
@@ -239,21 +247,44 @@ def run_render_pipeline(
     inputs: list[str] = []
     filter_lines: list[str] = []
 
+    vfx_cache_dir = render_dir / "_vfx_cache"
     for i, clip in enumerate(plan.clips):
         raw_dur = max(0.2, clip.out_sec - clip.in_sec)
         spd = max(0.5, min(2.0, float(clip.speed or 1.0)))
         pts_expr = "PTS-STARTPTS" if abs(spd - 1.0) < 1e-3 else f"(PTS-STARTPTS)/{spd:.4f}"
-        inputs += ["-ss", f"{clip.in_sec:.3f}", "-t", f"{raw_dur:.3f}", "-i", clip.source_path]
+
+        eff_src = clip.source_path
+        eff_in = clip.in_sec
+        eff_out = clip.out_sec
+        if clip.visual_effect in DECLARATIVE_VFX_MODES:
+            rendered_vfx = ensure_rendered_vfx_clip(
+                clip.source_path,
+                clip.in_sec,
+                clip.out_sec,
+                clip.visual_effect,
+                getattr(clip, "vfx_params", {}) or {},
+                vfx_cache_dir,
+                width=w,
+                height=h,
+                fps=fps,
+            )
+            if rendered_vfx is not None and rendered_vfx.exists():
+                eff_src = str(rendered_vfx)
+                eff_in = 0.0
+                eff_out = round(_probe_vfx_dur := float(probe_media(rendered_vfx).get("format", {}).get("duration", raw_dur) or raw_dur), 3)
+                raw_dur = max(0.2, eff_out)
+
+        inputs += ["-ss", f"{eff_in:.3f}", "-t", f"{raw_dur:.3f}", "-i", eff_src]
         color_vfx = build_clip_color_grade_filter(
-            clip.source_path,
-            clip.in_sec,
-            clip.out_sec,
+            eff_src,
+            eff_in,
+            eff_out,
             preset_name=getattr(clip, "color_grade_preset", None),
             visual_effect=clip.visual_effect,
         )
         smooth_slowmo = f",minterpolate=fps={fps}:mi_mode=blend" if spd < 0.88 else ""
         filter_lines.append(
-            f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
+            f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos+accurate_rnd+full_chroma_inp,"
             f"crop={w}:{h},setsar=1,fps={fps}{color_vfx},format=yuv420p,setpts={pts_expr}{smooth_slowmo},settb=1/15360[v{i}]"
         )
 

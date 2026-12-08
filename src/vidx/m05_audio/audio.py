@@ -76,17 +76,28 @@ def _probe_duration(media_path: Path) -> float:
 
 
 def _pick_accent_word(words: list[str]) -> Optional[str]:
-    """Choose the strongest content word in a 3-5 word phrase to highlight in creator gold."""
+    """Choose a high-impact semantic content/place/emotion word (never filler adverbs or hyphenated numbers)."""
     stop = {
         "the", "and", "for", "with", "into", "from", "that", "this", "when", "then",
         "under", "over", "before", "after", "while", "where", "our", "your", "their",
         "was", "were", "are", "is", "as", "to", "of", "in", "on", "at", "by", "we", "it",
+        "honestly", "seriously", "looking", "suddenly", "everything", "wherever", "anywhere",
+        "single", "pretty", "really", "finally", "fifty-seven", "hundred", "little", "around",
+        "behind", "outside", "inside", "started", "didn't", "could", "would", "simply", "cannot",
     }
-    candidates = [w for w in words if w.lower().strip(".,!?—-:") not in stop and len(w.strip(".,!?—-:")) >= 3]
-    pool = candidates if candidates else words
+    hero_keywords = {
+        "bengaluru", "wayanad", "kerala", "elephants", "elephant", "tiger", "stars", "sunrise",
+        "maggi", "chechi", "chechi's", "parotta", "campfire", "tent", "cliff", "lifeline",
+        "rupees", "relief", "heaven", "lighter", "happier", "mist", "clouds", "salt",
+    }
+    for w in words:
+        if w.lower().strip(".,!?—-:\"'") in hero_keywords:
+            return w
+    candidates = [w for w in words if w.lower().strip(".,!?—-:\"'") not in stop and len(w.strip(".,!?—-:\"'")) >= 4]
+    pool = candidates if candidates else [w for w in words if len(w.strip(".,!?—-:\"'")) >= 3]
     if not pool:
         return None
-    return max(pool, key=lambda x: len(x.strip(".,!?—-:")))
+    return max(pool, key=lambda x: len(x.strip(".,!?—-:\"'")))
 
 
 def build_kinetic_karaoke_cues(

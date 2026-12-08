@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -155,6 +155,11 @@ class ShotVQA(BaseModel):
     black_ratio: float = Field(..., ge=0.0, le=1.0)
     motion_score: float = Field(..., ge=0.0, le=1.0)
     overall_vqa: float = Field(..., ge=0.0, le=1.0)
+    raw_laplacian: float = Field(0.0, ge=0.0)
+    raw_tenengrad: float = Field(0.0, ge=0.0)
+    density_ratio: float = Field(1.0, ge=0.0)
+    clarity_score: float = Field(0.5, ge=0.0, le=1.0)
+    clarity_tier: Literal["PASS_CRISP", "SOFT_CAS_BOOST", "PROXY_LOW_RES", "REJECT_BLUR"] = "PASS_CRISP"
 
 
 class ShotRecord(BaseModel):
@@ -428,6 +433,7 @@ class TimelineClip(BaseModel):
     transition_dur_sec: float = 0.0
     caption_beat: Optional[str] = None
     visual_effect: Optional[str] = None
+    vfx_params: dict[str, Any] = Field(default_factory=dict)
     audio_pre_lap_sec: float = 0.0
     audio_tail_overlap_sec: float = 0.0
     color_grade_preset: Optional[str] = None

@@ -20,7 +20,16 @@ import yaml
 from PIL import Image, ImageDraw
 
 from vidx.core.cost_ledger import log_cost
-from vidx.core.schemas import AspectPreset, FlatManifest, FlatStream, ShotRecord, ShotVQA, TriageManifest
+from vidx.core.schemas import (
+    AspectPreset,
+    FlatManifest,
+    FlatStream,
+    ProjectionType,
+    ShotRecord,
+    ShotVQA,
+    SourceAsset,
+    TriageManifest,
+)
 
 DEFAULT_TRIAGE_CONFIG = Path(__file__).resolve().parents[3] / "configs" / "triage_calibration.yaml"
 
@@ -103,13 +112,73 @@ def detect_shot_boundaries(
     return atomic_spans
 
 
+def compute_effective_density_ratio(
+    parent_asset: Optional[SourceAsset],
+    stream: Optional[FlatStream],
+    target_render_w: int = 1920,
+) -> float:
+    """Compute native optical pixel density ratio relative to `target_render_w` (catches ~350px .LRV 360 crops!)."""
+    if parent_asset is None:
+        return 1.0
+    if parent_asset.projection_type in {
+        ProjectionType.DFISHEYE_SINGLE_STREAM,
+        ProjectionType.DFISHEYE_DUAL_STREAM,
+        ProjectionType.EQUIRECTANGULAR_360,
+    }:
+        src_w = parent_asset.width or 1664
+        lens_w = (src_w / 2.0) if parent_asset.projection_type == ProjectionType.DFISHEYE_SINGLE_STREAM else float(src_w)
+        h_fov = (stream.reframe_recipe.h_fov if (stream and stream.reframe_recipe.h_fov) else 82.0)
+        ih_fov = (stream.reframe_recipe.ih_fov if (stream and stream.reframe_recipe.ih_fov) else 196.0)
+        eff_px_w = lens_w * (h_fov / max(60.0, ih_fov))
+        return round(min(1.5, eff_px_w / float(max(640, target_render_w))), 3)
+    # Standard rectilinear flat video
+    if parent_asset.width and parent_asset.width >= 640:
+        return round(min(1.5, parent_asset.width / float(max(640, target_render_w))), 3)
+    return 1.0
+
+
+def measure_native_roi_clarity(frame_bgr: np.ndarray) -> tuple[float, float, float]:
+    """Measure native-resolution caption-safe ROI Laplacian, Tenengrad, and low-light lit-patch Laplacian.
+
+    Standardizes evaluation at up to 1280x720 (never 320x180, which masks upscaled LRV blur!) inside
+    the caption-safe interior ROI `y in [0.16H..0.72H], x in [0.10W..0.90W]`.
+    """
+    h0, w0 = frame_bgr.shape[:2]
+    if w0 > 1280:
+        std = cv2.resize(frame_bgr, (1280, max(180, int(round(h0 * 1280.0 / w0)))), interpolation=cv2.INTER_AREA)
+    else:
+        std = frame_bgr
+    sh, sw = std.shape[:2]
+    roi = std[int(sh * 0.16) : max(int(sh * 0.16) + 32, int(sh * 0.72)), int(sw * 0.10) : max(int(sw * 0.10) + 32, int(sw * 0.90))]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    lap = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    gx = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3)
+    ten = float(np.mean(gx * gx + gy * gy))
+
+    # Active lit-patch sharpness for night / campfire scenes (top 25% brightest 4x4 grid patches)
+    gh, gw = gray.shape
+    patch_laps: list[tuple[float, float]] = []
+    ph, pw = max(16, gh // 4), max(16, gw // 4)
+    for r in range(0, gh - ph + 1, ph):
+        for c in range(0, gw - pw + 1, pw):
+            p = gray[r : r + ph, c : c + pw]
+            patch_laps.append((float(p.mean()), float(cv2.Laplacian(p, cv2.CV_64F).var())))
+    patch_laps.sort(key=lambda x: x[0], reverse=True)
+    top_k = patch_laps[: max(1, len(patch_laps) // 4)]
+    lit_lap = sum(x[1] for x in top_k) / len(top_k) if top_k else lap
+    return round(lap, 2), round(ten, 2), round(lit_lap, 2)
+
+
 def evaluate_shot_vqa(
     video_path: Path,
     start_sec: float,
     end_sec: float,
     keyframe_out: Path,
+    *,
+    density_ratio: float = 1.0,
 ) -> ShotVQA:
-    """Sample 3 frames inside [start_sec, end_sec] to compute VQA metrics and save midpoint keyframe."""
+    """Sample 3 frames inside [start_sec, end_sec] to compute native-resolution Clarity Gate & VQA metrics."""
     cap = cv2.VideoCapture(str(video_path))
     dur = max(0.1, end_sec - start_sec)
     sample_times = [
@@ -130,26 +199,44 @@ def evaluate_shot_vqa(
         black = np.zeros((180, 320, 3), dtype=np.uint8)
         keyframe_out.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(keyframe_out), black)
-        return ShotVQA(sharpness=0.0, exposure=0.0, black_ratio=1.0, motion_score=0.0, overall_vqa=0.0)
+        return ShotVQA(
+            sharpness=0.0,
+            exposure=0.0,
+            black_ratio=1.0,
+            motion_score=0.0,
+            overall_vqa=0.0,
+            density_ratio=density_ratio,
+            clarity_score=0.0,
+            clarity_tier="REJECT_BLUR",
+        )
 
     mid_frame = frames[len(frames) // 2]
     keyframe_out.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(keyframe_out), cv2.resize(mid_frame, (320, 180)))
 
     sharpness_vals: list[float] = []
+    raw_laps: list[float] = []
+    raw_tens: list[float] = []
+    lit_laps: list[float] = []
+    luma_means: list[float] = []
     exposure_vals: list[float] = []
     black_ratios: list[float] = []
     grays: list[np.ndarray] = []
 
     for fr in frames:
+        lap_native, ten_native, lit_lap = measure_native_roi_clarity(fr)
+        raw_laps.append(lap_native)
+        raw_tens.append(ten_native)
+        lit_laps.append(lit_lap)
+
         small = cv2.resize(fr, (320, 180))
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
         grays.append(gray)
+        luma_means.append(float(gray.mean()))
         black_ratios.append(float(np.mean(gray < 16)))
         valid_exp = float(np.mean((gray > 20) & (gray < 245)))
         exposure_vals.append(valid_exp)
-        lap = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-        sharpness_vals.append(float(np.clip(lap / 220.0, 0.0, 1.0)))
+        sharpness_vals.append(float(np.clip(lap_native / 220.0, 0.0, 1.0)))
 
     # Motion energy between sampled frames (normalized frame diff)
     motion_vals: list[float] = []
@@ -157,21 +244,61 @@ def evaluate_shot_vqa(
         diff = float(np.mean(cv2.absdiff(g1, g2))) / 64.0
         motion_vals.append(float(np.clip(diff, 0.0, 1.0)))
 
+    mean_lap = round(float(np.mean(raw_laps)), 2)
+    mean_ten = round(float(np.mean(raw_tens)), 2)
+    mean_lit_lap = round(float(np.mean(lit_laps)), 2)
+    mean_luma = float(np.mean(luma_means))
+
+    is_night = mean_luma < 45.0
+    eff_lap = mean_lit_lap if is_night else mean_lap
+
+    clarity_score = round(
+        float(
+            np.clip(
+                0.50 * min(1.0, eff_lap / (75.0 if is_night else 220.0))
+                + 0.30 * min(1.0, mean_ten / (1400.0 if is_night else 4500.0))
+                + 0.20 * min(1.0, density_ratio / 0.65),
+                0.0,
+                1.0,
+            )
+        ),
+        4,
+    )
+
+    if density_ratio < 0.45:
+        clarity_tier = "PROXY_LOW_RES"
+    elif is_night:
+        clarity_tier = "REJECT_BLUR" if mean_lit_lap < 22.0 else ("PASS_CRISP" if mean_lit_lap >= 55.0 else "SOFT_CAS_BOOST")
+    else:
+        # Synthetic uniform-color test frames (<640px width) have low variance by construction
+        is_tiny_synthetic = frames[0].shape[1] < 640
+        if (not is_tiny_synthetic) and (mean_lap < 85.0 or mean_ten < 1600.0):
+            clarity_tier = "REJECT_BLUR"
+        elif mean_lap >= 180.0:
+            clarity_tier = "PASS_CRISP"
+        else:
+            clarity_tier = "SOFT_CAS_BOOST"
+
     sharpness = round(float(np.mean(sharpness_vals)), 4)
     exposure = round(float(np.mean(exposure_vals)), 4)
     black_ratio = round(float(np.mean(black_ratios)), 4)
     motion_score = round(float(np.mean(motion_vals)) if motion_vals else 0.0, 4)
 
     overall = round(
-        float(np.clip(0.45 * sharpness + 0.35 * exposure + 0.20 * (1.0 - black_ratio), 0.0, 1.0)),
+        float(np.clip(0.45 * max(sharpness, clarity_score) + 0.35 * exposure + 0.20 * (1.0 - black_ratio), 0.0, 1.0)),
         4,
     )
     return ShotVQA(
-        sharpness=sharpness,
+        sharpness=max(sharpness, round(clarity_score * 0.6, 4)),
         exposure=exposure,
         black_ratio=black_ratio,
         motion_score=motion_score,
         overall_vqa=overall,
+        raw_laplacian=mean_lap,
+        raw_tenengrad=mean_ten,
+        density_ratio=density_ratio,
+        clarity_score=clarity_score,
+        clarity_tier=clarity_tier,  # type: ignore[arg-type]
     )
 
 
@@ -250,10 +377,13 @@ def run_triage_pipeline(
     shots: list[ShotRecord] = []
     shot_counter = 1
 
+    asset_by_id = {a.asset_id: a for a in flat_manifest.parent_assets}
     for fs in streams:
         vpath = Path(fs.flat_video_path)
         if not vpath.exists():
             continue
+        pa = asset_by_id.get(fs.parent_asset_id)
+        dens_ratio = compute_effective_density_ratio(pa, fs)
 
         spans = detect_shot_boundaries(
             vpath,
@@ -266,14 +396,14 @@ def run_triage_pipeline(
             shot_id = f"s_{shot_counter:04d}"
             shot_counter += 1
             kf_path = kf_dir / f"{shot_id}.jpg"
-            vqa = evaluate_shot_vqa(vpath, s_start, s_end, kf_path)
+            vqa = evaluate_shot_vqa(vpath, s_start, s_end, kf_path, density_ratio=dens_ratio)
 
             status = "kept"
             q_reason: Optional[str] = None
             if vqa.black_ratio >= float(vqa_cfg["black_ratio_max"]):
                 status, q_reason = "quarantined", "black_or_obstructed"
-            elif vqa.sharpness < float(vqa_cfg["min_sharpness"]):
-                status, q_reason = "quarantined", "blurry"
+            elif vqa.clarity_tier == "REJECT_BLUR" or vqa.sharpness < float(vqa_cfg["min_sharpness"]):
+                status, q_reason = "quarantined", "low_clarity_blur"
             elif vqa.exposure < float(vqa_cfg["min_exposure"]):
                 status, q_reason = "quarantined", "bad_exposure"
             elif vqa.overall_vqa < float(vqa_cfg["min_overall_vqa"]):

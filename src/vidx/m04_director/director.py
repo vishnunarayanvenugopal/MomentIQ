@@ -46,12 +46,12 @@ def validate_edit_plan(plan: EditPlan) -> list[str]:
         errors.append("EditPlan has 0 clips.")
         return errors
 
-    max_clip_len = 5.0 if plan.format_preset == "insta_reel_9x16" else 12.0
-
     for i, clip in enumerate(plan.clips):
         if not Path(clip.source_path).exists():
             errors.append(f"{clip.segment_id}: missing source file {clip.source_path}")
         dur = clip.out_sec - clip.in_sec
+        is_spoken = bool(clip.has_original_speech or clip.voiceover_text)
+        max_clip_len = (13.5 if is_spoken else 6.5) if plan.format_preset == "insta_reel_9x16" else 14.5
         if dur <= 0.2:
             errors.append(f"{clip.segment_id}: invalid duration {dur:.2f}s (in={clip.in_sec}, out={clip.out_sec})")
         if dur > max_clip_len + 0.5:
@@ -415,7 +415,26 @@ def compile_edit_plan(
 
     is_reel = card.format_preset == "insta_reel_9x16"
     target_aspect = AspectPreset.VERTICAL_9_16 if is_reel else AspectPreset.LANDSCAPE_16_9
-    width, height = (720, 1280) if is_reel else (1280, 720)
+    has_1080p_sources = any(max(fs.width, fs.height) >= 1920 for fs in flat_manifest.flat_streams)
+    width, height = ((1080, 1920) if is_reel else (1920, 1080)) if has_1080p_sources else ((720, 1280) if is_reel else (1280, 720))
+
+    # Prefer full-resolution assets over .LRV proxies whenever hi-res assets exist, and drop SpatialSceneAtlas torso-occluded angles!
+    hires_asset_ids = {
+        a.asset_id
+        for a in flat_manifest.parent_assets
+        if not a.filename.lower().endswith(".lrv")
+    }
+    occluded_sync_roles: set[tuple[str, str]] = set()
+    if media_index.spatial_atlas_path and Path(media_index.spatial_atlas_path).exists():
+        try:
+            atlas_raw = json.loads(Path(media_index.spatial_atlas_path).read_text(encoding="utf-8"))
+            for win in atlas_raw.get("windows", []):
+                sg = win.get("sync_group_id", "")
+                for ang in win.get("angles", []):
+                    if ang.get("actual_semantic_role") in {"occluded_torso_or_mount", "pitch_dark_empty"}:
+                        occluded_sync_roles.add((sg, ang.get("direction_name", "")))
+        except Exception:  # noqa: BLE001
+            pass
 
     # Auto-select mood-matched background music from conversation presence & visual/story context!
     has_any_conv = any(s.audio.regime in {"SPEECH_PRIMARY", "SPEECH_MIXED"} for s in media_index.shots)
@@ -433,6 +452,8 @@ def compile_edit_plan(
     usable_pool = [
         s for s in media_index.shots
         if getattr(getattr(s, "editorial", None), "importance_tier", "STORY_CONNECTIVE") != "CAMERA_META_JUNK"
+        and (s.sync_group_id, s.view_role) not in occluded_sync_roles
+        and (not hires_asset_ids or s.parent_asset_id in hires_asset_ids or s.audio.regime == "SPEECH_PRIMARY")
     ] or list(media_index.shots)
     max_clips = min(len(usable_pool), 10 if is_reel else 18) if len(usable_pool) > 8 else 6
 
@@ -480,11 +501,18 @@ def compile_edit_plan(
         trans, trans_dur = _pick_motivated_transition(idx, len(chosen_shots), chosen.view_role, next_role)
         target_seg_dur = base_clip_len + (trans_dur if trans.startswith("xfade_") else 0.0)
         cur = cursor_by_sync.get(chosen.sync_group_id, chosen.start_sec)
-        t_in = round(max(chosen.start_sec, cur), 3)
-        t_out = round(min(chosen.end_sec, t_in + target_seg_dur), 3)
-        if t_out - t_in < 1.4:
-            t_in = chosen.start_sec
+        # Anchor spoken dialogue cuts cleanly to ConversationNugget boundaries when available!
+        usable_nugs = [n for n in getattr(chosen, "conversation_nuggets", []) if n.usable_as_dialogue]
+        if usable_nugs:
+            best_nug = max(usable_nugs, key=lambda n: (n.clarity_score, n.t_out - n.t_in))
+            t_in = round(max(chosen.start_sec, best_nug.t_in), 3)
+            t_out = round(min(chosen.end_sec, max(t_in + 1.8, best_nug.t_out + (trans_dur if trans.startswith("xfade_") else 0.0))), 3)
+        else:
+            t_in = round(max(chosen.start_sec, cur), 3)
             t_out = round(min(chosen.end_sec, t_in + target_seg_dur), 3)
+            if t_out - t_in < 1.4:
+                t_in = chosen.start_sec
+                t_out = round(min(chosen.end_sec, t_in + target_seg_dur), 3)
         cursor_by_sync[chosen.sync_group_id] = t_out
         eff_dur = (t_out - t_in) - (trans_dur if trans.startswith("xfade_") else 0.0)
         planned_cuts.append((chosen, stream_id, src_path, trans, trans_dur, t_in, t_out, eff_dur))
