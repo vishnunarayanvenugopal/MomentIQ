@@ -1051,14 +1051,14 @@ def compile_wayanad_story_film(
     score_summary = " -> ".join(f"{m['artist']} - {m['title']} ({m['bpm']} BPM)" for m in score_manifest)
 
     title = (
-        "Wayanad v0.3 Reel (1080p) — Rumik-OSS-1 Indian Voice, 3D LUT Grade, 2.5D Cliff VFX & Sea of Stars"
+        "Wayanad v0.3 Reel (1080p) — Svara Indian Male Voice, 3D LUT Grade, 2.5D Cliff VFX & Sea of Stars"
         if is_reel
-        else "Bengaluru to Wayanad (v0.3 Master Cut, 1080p) — Rumik-OSS-1 Voice, 360° Spatial Atlas, 3D LUT Color Grade & Studio Score"
+        else "Bengaluru to Wayanad (v0.3 Master Cut, 1080p) — Svara Indian Male Voice, 360° Spatial Atlas, 3D LUT Color Grade & Studio Score"
     )
     plan = EditPlan(
         project=media_index.project,
         plan_id=plan_id,
-        story_id="wayanad_spatial_rumik_color_v0_3",
+        story_id="wayanad_spatial_svara_male_color_v0_3",
         title=title,
         format_preset=format_preset,  # type: ignore[arg-type]
         width=width,
@@ -1073,9 +1073,9 @@ def compile_wayanad_story_film(
         captions=captions,
         retention_notes=[
             "38-Beat 1080p v0.3 Master Cut guided by 360° SpatialSceneAtlas, binary Insta360 GPS/IMU telemetry, and Higher-Model Director Critique",
-            "Rumik-OSS-1 Expressive Indian-English Storyteller (per-beat emotional acting, inline <sigh>/<chuckle>, -52 dBFS room-tone edges)",
+            "Svara-TTS v1 Indian English Male Storyteller (warm ~145 Hz chest baritone, RASA per-beat emotion conditioning, -52 dBFS room-tone edges)",
             "4-Stage Automated Cinema Color Grading + 4 Tetrahedral .cube 3D Film LUTs (soft-knee sky recovery, LAB white-balance match, skin-protected Astro Indigo)",
-            "73% Crisp Hard Cuts + 0.42s Cinema J-Cut Audio Pre-Laps + Nuggetized Outside-Tent Banter + 4-Movement Studio Score with 3-Band Vocal-Pocket Ducking",
+            "75.7% Crisp Hard Cuts + 0.42s Cinema J-Cut Audio Pre-Laps + Nuggetized Outside-Tent Banter + 4-Movement Studio Score with 3-Band Vocal-Pocket Ducking",
         ],
     )
     (plan_dir / f"{plan_id}.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")

@@ -3,21 +3,31 @@ from pathlib import Path
 
 from vidx.m05_audio.audio import build_kinetic_karaoke_cues
 from vidx.m05_audio.storyteller_tts import (
+    _prepare_svara_male_prompt,
     infer_rumik_delivery_description,
+    infer_svara_emotion_tag,
     strip_vocalization_tags_for_captions,
 )
 from vidx.m06_render.color import build_clip_color_grade_filter, ensure_cinema_cube_luts
 
 
 def test_rumik_delivery_conditioning_and_tag_stripping() -> None:
+    assert infer_svara_emotion_tag("We had heavy bags and nowhere to sleep.") == "<sad>"
+    assert infer_svara_emotion_tag("Sharing hot Maggi and tea felt like pure relief!") == "<happy>"
+    svara_p = _prepare_svara_male_prompt("Six fifty-seven. <sigh> Heavy bags.")
+    assert "<sigh>" not in svara_p and "..." in svara_p
+    svara_clear = _prepare_svara_male_prompt("Six fifty-seven. Heavy bags.", "<clear>")
+    assert svara_clear.endswith("<clear>")
+
     desc_sad = infer_rumik_delivery_description("We had heavy bags and nowhere to sleep.")
     assert "sad" in desc_sad and "Indian English accent" in desc_sad
 
     desc_happy = infer_rumik_delivery_description("Sharing hot Maggi and tea felt like pure relief!")
     assert "happy" in desc_happy and "Indian English accent" in desc_happy
 
-    raw = "We didn't book a single hotel. <chuckle> Our big plan was to camp anywhere."
+    raw = "We didn't book a single hotel. <chuckle> Our big plan was to camp anywhere. <happy>"
     assert "<chuckle>" not in strip_vocalization_tags_for_captions(raw)
+    assert "<happy>" not in strip_vocalization_tags_for_captions(raw)
     cues = build_kinetic_karaoke_cues(raw, seg_id="seg_03", window_start_sec=0.0, spoken_dur_sec=4.5)
     assert all("<" not in c.text and ">" not in c.text for c in cues)
 
