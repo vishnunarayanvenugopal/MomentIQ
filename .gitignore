@@ -21,6 +21,12 @@ samples_demo/
 samples_drive/
 assets/music_library/*.wav
 assets/music_library/*.mp3
+assets/music_vault/*.wav
+assets/music_vault/*.mp3
+assets/music_vault/*.opus
+assets/music_vault/*.oga
+assets/music_vault/*.ogg
+assets/music_vault/music_catalog.json
 *.mp4
 *.mov
 *.insv

@@ -1,0 +1,108 @@
+[
+  {
+    "track_id": "infraction_never_alone_indie_folk",
+    "title": "Never Alone (Acoustic Indie Folk)",
+    "artist": "Infraction",
+    "license": "CC BY 3.0",
+    "moods": [
+      "sunrise_warm_acoustic",
+      "morning_camp_banter",
+      "highway_folk_chill",
+      "festive_warm_chill"
+    ],
+    "url": "https://upload.wikimedia.org/wikipedia/commons/b/b6/Infraction_%E2%80%93_Never_Alone_%28Acoustic_Indie_Folk%29.opus",
+    "ext": "opus",
+    "duration_sec": 147.01,
+    "wav_filename": "infraction_never_alone_indie_folk.wav"
+  },
+  {
+    "track_id": "infraction_the_farmer_acoustic_folk",
+    "title": "The Farmer (Acoustic Folk Instrumental)",
+    "artist": "Infraction",
+    "license": "CC BY 3.0",
+    "moods": [
+      "highway_ride_pulse",
+      "road_adventure_folk",
+      "morning_camp_banter"
+    ],
+    "url": "https://upload.wikimedia.org/wikipedia/commons/b/b5/Infraction_-_The_Farmer_%28Acoustic_Folk_Instrumental%29.opus",
+    "ext": "opus",
+    "duration_sec": 151.03,
+    "wav_filename": "infraction_the_farmer_acoustic_folk.wav"
+  },
+  {
+    "track_id": "infraction_distant_cinematic_drone",
+    "title": "Distant (Cinematic Documentary Drone)",
+    "artist": "Infraction",
+    "license": "CC BY 3.0",
+    "moods": [
+      "highway_ride_pulse",
+      "forest_reality_tension",
+      "cinematic_drone_travel"
+    ],
+    "url": "https://upload.wikimedia.org/wikipedia/commons/7/7d/Infraction_-_Distant_%28Cinematic_Documentary_Drone_style%29.opus",
+    "ext": "opus",
+    "duration_sec": 147.01,
+    "wav_filename": "infraction_distant_cinematic_drone.wav"
+  },
+  {
+    "track_id": "infraction_landforms_documentary",
+    "title": "Landforms (Cinematic Documentary Romantic)",
+    "artist": "Infraction",
+    "license": "CC BY 3.0",
+    "moods": [
+      "cinematic_vista_pad",
+      "twilight_cliff_camp",
+      "emotional_journey"
+    ],
+    "url": "https://upload.wikimedia.org/wikipedia/commons/3/3b/Infraction_-_Landforms.opus",
+    "ext": "opus",
+    "duration_sec": 155.01,
+    "wav_filename": "infraction_landforms_documentary.wav"
+  },
+  {
+    "track_id": "scott_buckley_the_distant_sun",
+    "title": "The Distant Sun (Monomyth 1)",
+    "artist": "Scott Buckley",
+    "license": "CC BY 4.0",
+    "moods": [
+      "starry_night_wonder",
+      "cinematic_vista_pad",
+      "sunrise_horizon"
+    ],
+    "url": "https://upload.wikimedia.org/wikipedia/commons/0/01/Scott_Buckley_-_The_Distant_Sun_%28Monomyth_1%29.oga",
+    "ext": "oga",
+    "duration_sec": 224.38,
+    "wav_filename": "scott_buckley_the_distant_sun.wav"
+  },
+  {
+    "track_id": "scott_buckley_undertow",
+    "title": "Undertow (Piano & Strings)",
+    "artist": "Scott Buckley",
+    "license": "CC BY 4.0",
+    "moods": [
+      "forest_reality_tension",
+      "emotional_reflection",
+      "twilight_cliff_camp"
+    ],
+    "url": "https://upload.wikimedia.org/wikipedia/commons/3/33/Scott_Buckley_-_Undertow.oga",
+    "ext": "oga",
+    "duration_sec": 249.93,
+    "wav_filename": "scott_buckley_undertow.wav"
+  },
+  {
+    "track_id": "scott_buckley_signal_to_noise_nomelody",
+    "title": "Signal To Noise (No-Melody Cello & Piano Stem)",
+    "artist": "Scott Buckley",
+    "license": "CC BY 4.0",
+    "moods": [
+      "starry_night_wonder",
+      "campfire_stories_mystery",
+      "voiceover_bed"
+    ],
+    "url": "https://upload.wikimedia.org/wikipedia/commons/4/4d/Scott_Buckley_-_Signal_To_Noise_%28nomelody_mix%29.oga",
+    "ext": "oga",
+    "duration_sec": 354.35,
+    "wav_filename": "scott_buckley_signal_to_noise_nomelody.wav"
+  }
+]

@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from vidx.core.cost_ledger import log_cost
 from vidx.core.schemas import CaptionCue, EditPlan, RenderOutput
+from vidx.m06_render.vfx import ASTRO_NIGHT_GLOW_FILTER
 from vidx.m01_ingest.ingest import probe_media
 
 XFADE_MAP = {
@@ -243,9 +244,10 @@ def run_render_pipeline(
         spd = max(0.5, min(2.0, float(clip.speed or 1.0)))
         pts_expr = "PTS-STARTPTS" if abs(spd - 1.0) < 1e-3 else f"(PTS-STARTPTS)/{spd:.4f}"
         inputs += ["-ss", f"{clip.in_sec:.3f}", "-t", f"{raw_dur:.3f}", "-i", clip.source_path]
+        extra_vfx = f",{ASTRO_NIGHT_GLOW_FILTER}" if clip.visual_effect == "astro_night_glow" else ""
         filter_lines.append(
             f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
-            f"crop={w}:{h},setsar=1,fps={fps},format=yuv420p,setpts={pts_expr},settb=1/15360[v{i}]"
+            f"crop={w}:{h},setsar=1,fps={fps}{extra_vfx},format=yuv420p,setpts={pts_expr},settb=1/15360[v{i}]"
         )
 
     # Chain clips with motivated xfade transitions & exact cumulative offsets

@@ -347,16 +347,23 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
         if music_src is not None and music_src.exists():
             fade_out_start = max(0.0, total_dur - 1.8)
             if has_any_voice:
-                # 4-GUARD SIDECHAIN DUCKING: Voice ducks Music by ~12-14 dB smoothly!
+                # 3-BAND VOCAL-POCKET GROOVE DUCKING:
+                # Carves a deep -14 dB pocket in the vocal midrange (240 Hz - 4.5 kHz) when speech/VO plays,
+                # while keeping warm bass/kick groove (<240 Hz) and acoustic air (>4.5 kHz) alive underneath!
                 music_ducked = True
                 fc = (
-                    "[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=1.3,"
-                    "asplit=2[sc][vox_clean];"
-                    f"[1:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=0.55,"
-                    f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_start:.3f}:d=1.8[mus];"
+                    "[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=1.32,"
+                    "asplit=3[sc_mid][sc_body][vox_clean];"
+                    f"[1:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=0.58,"
+                    f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_start:.3f}:d=1.8,asplit=3[m_low][m_mid][m_air];"
+                    "[m_low]lowpass=f=240[mus_bass];"
+                    "[m_mid]highpass=f=240,lowpass=f=4500[mus_vocal_pocket];"
+                    "[m_air]highpass=f=4500[mus_shimmer];"
+                    "[mus_bass][mus_shimmer]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[body_raw];"
+                    "[mus_vocal_pocket][sc_mid]sidechaincompress=threshold=0.018:ratio=9:attack=22:release=820[mid_ducked];"
+                    "[body_raw][sc_body]sidechaincompress=threshold=0.025:ratio=2.8:attack=30:release=860[body_grooving];"
                     "[2:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[amb];"
-                    "[mus][sc]sidechaincompress=threshold=0.025:ratio=7:attack=30:release=900[mus_ducked];"
-                    "[vox_clean][mus_ducked][amb]amix=inputs=3:duration=first:dropout_transition=0:normalize=0[outa]"
+                    "[vox_clean][mid_ducked][body_grooving][amb]amix=inputs=4:duration=first:dropout_transition=0:normalize=0[outa]"
                 )
                 subprocess.run(
                     [

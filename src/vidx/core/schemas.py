@@ -306,6 +306,7 @@ class TimelineClip(BaseModel):
     ] = "cut"
     transition_dur_sec: float = 0.0
     caption_beat: Optional[str] = None
+    visual_effect: Optional[str] = None
 
 
 class EditPlan(BaseModel):

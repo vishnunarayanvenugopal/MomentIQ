@@ -45,6 +45,7 @@ from vidx.m04_director.director import (
 )
 from vidx.m05_audio.audio import DEFAULT_MUSIC_PATH, build_kinetic_karaoke_cues
 from vidx.m05_audio.music_gen import ensure_mood_music_track
+from vidx.m05_audio.music_vault import build_real_multi_movement_score
 from vidx.m05_audio.storyteller_tts import pre_synthesize_calm_narration
 
 SFT_PACING_DATASET = Path(__file__).resolve().parents[3] / "datasets" / "sft_director_pacing.jsonl"
@@ -197,6 +198,7 @@ class CuratedBeat:
         transition_dur_sec: float = 0.45,
         teacher_rationale: str = "",
         include_in_reel: bool = False,
+        visual_effect: Optional[str] = None,
     ) -> None:
         self.act_id = act_id
         self.movement = movement
@@ -214,6 +216,7 @@ class CuratedBeat:
         self.transition_dur_sec = transition_dur_sec
         self.teacher_rationale = teacher_rationale
         self.include_in_reel = include_in_reel
+        self.visual_effect = visual_effect
 
 
 def _find_stream_and_shot(
@@ -221,14 +224,24 @@ def _find_stream_and_shot(
     flat_manifest: FlatManifest,
     media_index: MediaIndex,
     project_dir: Path,
+    *,
+    is_reel: bool = False,
 ) -> tuple[Optional[str], Optional[str], Optional[EnrichedShot]]:
     flat_dir = project_dir / "01_flat_streams"
     shot_by_id = {s.shot_id: s for s in media_index.shots}
 
-    cand_file = flat_dir / beat.stream_filename_hint
+    hint_name = beat.stream_filename_hint
+    if is_reel and hint_name.endswith("_16x9.mp4"):
+        alt_9x16 = hint_name[: -len("_16x9.mp4")] + "_9x16.mp4"
+        if (flat_dir / alt_9x16).exists():
+            hint_name = alt_9x16
+
+    cand_file = flat_dir / hint_name
     if cand_file.exists():
         resolved = str(cand_file.resolve())
-        fs_match = next((fs for fs in flat_manifest.flat_streams if Path(fs.flat_video_path).name == beat.stream_filename_hint), None)
+        fs_match = next((fs for fs in flat_manifest.flat_streams if Path(fs.flat_video_path).name == hint_name), None)
+        if fs_match is None:
+            fs_match = next((fs for fs in flat_manifest.flat_streams if Path(fs.flat_video_path).name == beat.stream_filename_hint), None)
         shot_match = shot_by_id.get(beat.fallback_shot_id)
         if shot_match is None and fs_match is not None:
             shot_match = next((s for s in media_index.shots if s.stream_id == fs_match.stream_id), None)
@@ -368,9 +381,10 @@ def compile_wayanad_story_film(
             teacher_rationale="FlowState 031 coconut-palm countryside transition (jerk=0.00).",
             include_in_reel=False,
         ),
+        # ==================== ACT 2: WILD ELEPHANTS, HEAVY SADDLEBAGS & KERALA REALITY (5 BEATS, MOVEMENT II) ====================
         CuratedBeat(
             act_id="act2_kerala_reality_hits",
-            movement=1,
+            movement=2,
             chapter_badge="ENTERING KERALA · REALITY HITS",
             stream_filename_hint="flowstate_042_16x9.mp4",
             fallback_shot_id="s_fs_042",
@@ -385,7 +399,7 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act2_kerala_reality_hits",
-            movement=1,
+            movement=2,
             chapter_badge=None,
             stream_filename_hint="flowstate_043_16x9.mp4",
             fallback_shot_id="s_fs_043",
@@ -400,7 +414,7 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act2_kerala_reality_hits",
-            movement=1,
+            movement=2,
             chapter_badge=None,
             stream_filename_hint="a_656f54c582_passthrough.mp4",
             fallback_shot_id="s_0291",
@@ -415,7 +429,7 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act2_kerala_reality_hits",
-            movement=1,
+            movement=2,
             chapter_badge=None,
             stream_filename_hint="flowstate_047_16x9.mp4",
             fallback_shot_id="s_fs_047",
@@ -430,7 +444,7 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act2_kerala_reality_hits",
-            movement=1,
+            movement=2,
             chapter_badge=None,
             stream_filename_hint="flowstate_043_16x9.mp4",
             fallback_shot_id="s_fs_043",
@@ -440,13 +454,13 @@ def compile_wayanad_story_film(
             storyteller_text="Every single stretch was protected tiger forest, private estates, or steep mountain drops. Suddenly, we had nowhere to sleep.",
             transition_out="xfade_fade",
             transition_dur_sec=0.55,
-            teacher_rationale="Emotional turning point closing Movement I as reality overtakes the naive plan.",
+            teacher_rationale="Emotional turning point closing Movement II as reality overtakes the naive plan.",
             include_in_reel=False,
         ),
-        # ==================== ACT 3: TOUGH SEARCH & RS. 500 TWILIGHT TENT PITCH (5 BEATS, MOVEMENT II) ====================
+        # ==================== ACT 3: TOUGH SEARCH, RS. 500 LIFELINE & 2.5D WAYANAD CLIFF TITLE (5 BEATS, MOVEMENT III) ====================
         CuratedBeat(
             act_id="act3_tough_search_500rs_spot",
-            movement=2,
+            movement=3,
             chapter_badge="THE RS. 500 HILLTOP LIFELINE",
             stream_filename_hint="flowstate_055_16x9.mp4",
             fallback_shot_id="s_fs_055",
@@ -456,12 +470,12 @@ def compile_wayanad_story_film(
             storyteller_text="By late afternoon, finding a space got genuinely tough. We climbed narrow rocky trails, asking around as daylight faded.",
             transition_out="xfade_smoothright",
             transition_dur_sec=0.45,
-            teacher_rationale="FlowState 055 rocky uphill trail climb (jerk=0.07) entering Movement II atmospheric pad.",
+            teacher_rationale="FlowState 055 rocky uphill trail climb (jerk=0.07) entering Movement III Scott Buckley cello & piano.",
             include_in_reel=True,
         ),
         CuratedBeat(
             act_id="act3_tough_search_500rs_spot",
-            movement=2,
+            movement=3,
             chapter_badge=None,
             stream_filename_hint="flowstate_055_16x9.mp4",
             fallback_shot_id="s_fs_055",
@@ -476,7 +490,7 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act3_tough_search_500rs_spot",
-            movement=2,
+            movement=3,
             chapter_badge="6:15 PM · PITCHING CAMP ON THE CLIFF",
             stream_filename_hint="flowstate_057_16x9.mp4",
             fallback_shot_id="s_fs_057",
@@ -487,26 +501,26 @@ def compile_wayanad_story_film(
             transition_out="xfade_fade",
             transition_dur_sec=0.50,
             teacher_rationale="FlowState 057 pink-lavender twilight wide shot unpacking saddlebags & raising tent poles overlooking valley (jerk=0.00)!",
-            include_in_reel=True,
-        ),
-        CuratedBeat(
-            act_id="act3_tough_search_500rs_spot",
-            movement=2,
-            chapter_badge=None,
-            stream_filename_hint="flowstate_057_16x9.mp4",
-            fallback_shot_id="s_fs_057",
-            preferred_in_sec=50.5,
-            min_visual_dur_sec=5.4,
-            mode="scenic_swell",
-            scenic_speed=0.90,
-            transition_out="xfade_fade",
-            transition_dur_sec=0.50,
-            teacher_rationale="Standing on the Wayanad cliff edge admiring the endless misty horizon at blue hour.",
             include_in_reel=False,
         ),
         CuratedBeat(
             act_id="act3_tough_search_500rs_spot",
-            movement=2,
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="vfx_depth_wayanad_057_16x9.mp4",
+            fallback_shot_id="s_fs_057",
+            preferred_in_sec=0.0,
+            min_visual_dur_sec=5.6,
+            mode="scenic_swell",
+            scenic_speed=1.0,
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="HERO 2.5D DEPTH VFX: Giant cinema 'WAYANAD' floating behind moving riders & cliffside tent as Scott Buckley strings swell!",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act3_tough_search_500rs_spot",
+            movement=3,
             chapter_badge=None,
             stream_filename_hint="flowstate_057_16x9.mp4",
             fallback_shot_id="s_fs_057",
@@ -516,28 +530,61 @@ def compile_wayanad_story_film(
             storyteller_text="We pulled the outer rainfly tight before night fell, perched right above the entire Wayanad valley.",
             transition_out="xfade_fade",
             transition_dur_sec=0.65,
-            teacher_rationale="FlowState 057 draping rainfly over tent at 69.5-79s before dissolving into night.",
+            teacher_rationale="FlowState 057 draping rainfly over tent at 69.5-79s before dissolving into starry night.",
             include_in_reel=False,
         ),
-        # ==================== ACT 4: STARRY TOWN BELOW, TIGER STORIES & MULTI-CAM TENT LANTERN (5 BEATS, MOVEMENT II) ====================
+        # ==================== ACT 4: SEA OF WAYANAD STARS, CLIFF CAMPFIRE & MULTI-CAM TENT LANTERN (7 BEATS, MOVEMENT III) ====================
         CuratedBeat(
             act_id="act4_starry_town_tiger_stories",
-            movement=2,
+            movement=3,
             chapter_badge="WAYANAD NIGHT · SEA OF STARS",
-            stream_filename_hint="fs_a_9223ae292e_rear_selfie_s00_16x9.mp4",
+            stream_filename_hint="fs_a_9223ae292e_front_pov_s00_16x9.mp4",
             fallback_shot_id="s_0028",
-            preferred_in_sec=23.5,
+            preferred_in_sec=1.0,
             min_visual_dur_sec=8.4,
-            payoff_hold_after_vo_sec=2.3,
+            payoff_hold_after_vo_sec=2.1,
             storyteller_text="When darkness settled, the whole town far below lit up like a sea of stars. That magical view took our breath away.",
             transition_out="xfade_fade",
             transition_dur_sec=0.55,
-            teacher_rationale="Exact starry Wayanad valley panorama at 23.5-33s with 2.3s wonder hold.",
+            teacher_rationale="Campfire-lit face looking out in awe with the entire starry Wayanad valley glowing right behind the shoulder (Astro Night Glow!).",
             include_in_reel=True,
+            visual_effect="astro_night_glow",
         ),
         CuratedBeat(
             act_id="act4_starry_town_tiger_stories",
-            movement=2,
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_9223ae292e_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0028",
+            preferred_in_sec=24.0,
+            min_visual_dur_sec=6.2,
+            mode="scenic_swell",
+            scenic_speed=0.92,
+            transition_out="xfade_fade",
+            transition_dur_sec=0.55,
+            teacher_rationale="Pure musical wonder swell over unobstructed wide Wayanad valley sea-of-stars panorama (Astro Night Glow!).",
+            include_in_reel=False,
+            visual_effect="astro_night_glow",
+        ),
+        CuratedBeat(
+            act_id="act4_starry_town_tiger_stories",
+            movement=3,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_38e3b773e8_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0028",
+            preferred_in_sec=5.0,
+            min_visual_dur_sec=8.4,
+            payoff_hold_after_vo_sec=2.0,
+            storyteller_text="Sitting by our cliffside campfire above thousands of glowing town lights felt like floating in the night sky.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.50,
+            teacher_rationale="Newly recovered Clip 063: roaring golden campfire on cliff balcony rail with starry Wayanad valley sparkling behind the flames!",
+            include_in_reel=True,
+            visual_effect="astro_night_glow",
+        ),
+        CuratedBeat(
+            act_id="act4_starry_town_tiger_stories",
+            movement=3,
             chapter_badge=None,
             stream_filename_hint="fs_a_d8afaa813b_rear_selfie_s00_16x9.mp4",
             fallback_shot_id="s_0026",
@@ -547,27 +594,29 @@ def compile_wayanad_story_film(
             storyteller_text="Then came wild tiger stories around the campfire — leaving us half worried and half thrilled at every rustle in the dark.",
             transition_out="xfade_fade",
             transition_dur_sec=0.50,
-            teacher_rationale="Glowing campfire sparks shooting up into dark forest canopy (jerk=0.49).",
+            teacher_rationale="Glowing campfire sparks shooting up into dark forest canopy (Astro Night Glow!).",
             include_in_reel=False,
+            visual_effect="astro_night_glow",
         ),
         CuratedBeat(
             act_id="act4_starry_town_tiger_stories",
-            movement=2,
+            movement=3,
             chapter_badge=None,
-            stream_filename_hint="fs_a_9223ae292e_rear_selfie_s00_16x9.mp4",
+            stream_filename_hint="fs_a_24a7c54b6c_front_pov_s01_16x9.mp4",
             fallback_shot_id="s_0031",
-            preferred_in_sec=36.5,
-            min_visual_dur_sec=7.6,
+            preferred_in_sec=48.0,
+            min_visual_dur_sec=7.8,
             payoff_hold_after_vo_sec=1.6,
-            storyteller_text="Cold hill wind outside, dark forest all around, and friends huddled by the fire before zipping into the tent.",
+            storyteller_text="Cold hill wind outside, dark forest all around, and one last walk past our glowing tent before zipping in.",
             transition_out="xfade_fade",
             transition_dur_sec=0.50,
-            teacher_rationale="Friends sitting cross-legged warming up beside glowing firepit at 36.5-45.5s (jerk=0.24).",
+            teacher_rationale="Newly recovered Clip 064: walking past our glowing blue hilltop tent at night before turning in.",
             include_in_reel=False,
+            visual_effect="astro_night_glow",
         ),
         CuratedBeat(
             act_id="act4_starry_town_tiger_stories",
-            movement=2,
+            movement=3,
             chapter_badge=None,
             stream_filename_hint="fs_a_6032a4e619_front_pov_s00_16x9.mp4",
             fallback_shot_id="s_0040",
@@ -582,7 +631,7 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act4_starry_town_tiger_stories",
-            movement=2,
+            movement=3,
             chapter_badge=None,
             stream_filename_hint="fs_a_6032a4e619_rear_selfie_s00_16x9.mp4",
             fallback_shot_id="s_0047",
@@ -595,10 +644,10 @@ def compile_wayanad_story_film(
             teacher_rationale="Synchronized Multi-cam Angle B at t=4.75s: hand taps lantern switching cool white -> warm amber while saying 'It's very small but very effective'!",
             include_in_reel=True,
         ),
-        # ==================== ACT 5: GOLDEN SUNRISE, CAMP MAGGI & DISHWASHING STRUGGLE (6 BEATS, MOVEMENT III) ====================
+        # ==================== ACT 5: GOLDEN SUNRISE, LIVE OUTSIDE-TENT BANTER & CAMP MAGGI (9 BEATS, MOVEMENT IV) ====================
         CuratedBeat(
             act_id="act5_sunrise_maggi_utensils",
-            movement=3,
+            movement=4,
             chapter_badge="6:47 AM · WAYANAD SUNRISE",
             stream_filename_hint="fs_a_781ddde5ef_rear_selfie_s00_16x9.mp4",
             fallback_shot_id="s_0060",
@@ -608,12 +657,12 @@ def compile_wayanad_story_film(
             dialogue_override_window=(23.2, 32.5),
             transition_out="xfade_fade",
             transition_dur_sec=0.60,
-            teacher_rationale="'Sun is coming' at 25.0-26.5s followed by 6.0s calm golden sunrise hold as Movement III uplifts.",
+            teacher_rationale="'Sun is coming' at 25.0-26.5s followed by 6.0s calm golden sunrise hold as Movement IV Indie Folk guitar enters.",
             include_in_reel=True,
         ),
         CuratedBeat(
             act_id="act5_sunrise_maggi_utensils",
-            movement=3,
+            movement=4,
             chapter_badge=None,
             stream_filename_hint="fs_a_40f9b836b9_rear_selfie_s00_16x9.mp4",
             fallback_shot_id="s_0226",
@@ -628,7 +677,7 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act5_sunrise_maggi_utensils",
-            movement=3,
+            movement=4,
             chapter_badge=None,
             stream_filename_hint="fs_a_3907c82893_front_pov_s00_16x9.mp4",
             fallback_shot_id="s_0064",
@@ -643,8 +692,38 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act5_sunrise_maggi_utensils",
-            movement=3,
+            movement=4,
+            chapter_badge="OUTSIDE THE TENT · MORNING BANTER",
+            stream_filename_hint="fs_a_40f9b836b9_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0226",
+            preferred_in_sec=114.5,
+            min_visual_dur_sec=10.0,
+            mode="dialogue",
+            dialogue_override_window=(114.5, 139.6),
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Recovered live outside-the-tent conversation showing the tent opening & adjusting the camp stove flame ('Fire is a little less right? — No, but not more. Enough!').",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act5_sunrise_maggi_utensils",
+            movement=4,
             chapter_badge="HILLTOP MAGGI & CAMP UTENSILS",
+            stream_filename_hint="fs_a_772bb7dfba_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0272",
+            preferred_in_sec=0.0,
+            min_visual_dur_sec=7.5,
+            mode="dialogue",
+            dialogue_override_window=(0.0, 8.3),
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Recovered live outside-the-tent Maggi salt debate ('Give me salt — Salt is good — It already has!').",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act5_sunrise_maggi_utensils",
+            movement=4,
+            chapter_badge=None,
             stream_filename_hint="fs_a_f3440502b1_front_pov_s00_16x9.mp4",
             fallback_shot_id="s_0066",
             preferred_in_sec=0.0,
@@ -654,11 +733,11 @@ def compile_wayanad_story_film(
             transition_out="xfade_fade",
             transition_dur_sec=0.45,
             teacher_rationale="Close-up cooking Maggi in utensils beside tent (smooth slow-mo extension, jerk=0.06).",
-            include_in_reel=True,
+            include_in_reel=False,
         ),
         CuratedBeat(
             act_id="act5_sunrise_maggi_utensils",
-            movement=3,
+            movement=4,
             chapter_badge=None,
             stream_filename_hint="fs_a_60882ed7d2_front_pov_s00_16x9.mp4",
             fallback_shot_id="s_0183",
@@ -667,13 +746,28 @@ def compile_wayanad_story_film(
             payoff_hold_after_vo_sec=1.9,
             storyteller_text="Sitting cross-legged on that hillside sharing hot Maggi and morning tea — no five-star hotel could ever beat this breakfast.",
             transition_out="xfade_fade",
-            transition_dur_sec=0.50,
+            transition_dur_sec=0.45,
             teacher_rationale="Both friends sitting face-to-face outside the blue tent eating hot Maggi & sipping camp cups (jerk=0.00)!",
             include_in_reel=True,
         ),
         CuratedBeat(
             act_id="act5_sunrise_maggi_utensils",
-            movement=3,
+            movement=4,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_40f9b836b9_rear_selfie_s00_16x9.mp4",
+            fallback_shot_id="s_0226",
+            preferred_in_sec=245.4,
+            min_visual_dur_sec=7.2,
+            mode="dialogue",
+            dialogue_override_window=(245.4, 253.8),
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Recovered live outside-the-tent reaction pointing at clouds sweeping over the cliff behind the tent ('Backside full of mist clouds!').",
+            include_in_reel=False,
+        ),
+        CuratedBeat(
+            act_id="act5_sunrise_maggi_utensils",
+            movement=4,
             chapter_badge=None,
             stream_filename_hint="fs_a_772bb7dfba_rear_selfie_s00_16x9.mp4",
             fallback_shot_id="s_0272",
@@ -686,11 +780,11 @@ def compile_wayanad_story_film(
             teacher_rationale="Comedic reality beat scrubbing sticky Maggi utensils crouched beside tent (jerk=0.00).",
             include_in_reel=False,
         ),
-        # ==================== ACT 6: CHECHI'S HOMELY FOOD & LEAVING WAYANAD (4 BEATS, MOVEMENT III) ====================
+        # ==================== ACT 6: CHECHI'S HOMELY FOOD & LEAVING WAYANAD (5 BEATS, MOVEMENT IV) ====================
         CuratedBeat(
             act_id="act6_leaving_wayanad",
-            movement=3,
-            chapter_badge="PACKING UP · LEAVING WAYANAD",
+            movement=4,
+            chapter_badge="PACKING UP · CHECHI'S HOMELY FOOD",
             stream_filename_hint="fs_a_772bb7dfba_rear_selfie_s00_16x9.mp4",
             fallback_shot_id="s_0270",
             preferred_in_sec=117.5,
@@ -704,7 +798,22 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act6_leaving_wayanad",
-            movement=3,
+            movement=4,
+            chapter_badge=None,
+            stream_filename_hint="fs_a_76f3212e12_front_pov_s00_16x9.mp4",
+            fallback_shot_id="s_0286",
+            preferred_in_sec=6.0,
+            min_visual_dur_sec=8.4,
+            payoff_hold_after_vo_sec=1.8,
+            storyteller_text="Sitting down at Chechi's small wooden table for hot homely Kerala food and tea felt like pure heaven after camp cooking.",
+            transition_out="xfade_fade",
+            transition_dur_sec=0.45,
+            teacher_rationale="Newly recovered Clip 082: both friends sitting at Chechi's sunlit balcony table enjoying plates of hot Kerala homely food & chai!",
+            include_in_reel=True,
+        ),
+        CuratedBeat(
+            act_id="act6_leaving_wayanad",
+            movement=4,
             chapter_badge=None,
             stream_filename_hint="fs_a_8928943247_rear_selfie_s00_16x9.mp4",
             fallback_shot_id="s_0286",
@@ -719,7 +828,7 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act6_leaving_wayanad",
-            movement=3,
+            movement=4,
             chapter_badge=None,
             stream_filename_hint="fs_a_8928943247_rear_selfie_s00_16x9.mp4",
             fallback_shot_id="s_0287",
@@ -734,7 +843,7 @@ def compile_wayanad_story_film(
         ),
         CuratedBeat(
             act_id="act6_leaving_wayanad",
-            movement=3,
+            movement=4,
             chapter_badge=None,
             stream_filename_hint="fs_a_33e0007cec_front_pov_s00_16x9.mp4",
             fallback_shot_id="s_0289",
@@ -750,14 +859,14 @@ def compile_wayanad_story_film(
     ]
 
     active_beats = [b for b in curated_beats if (b.include_in_reel or not is_reel)]
-    resolved_probe = [_find_stream_and_shot(b, flat_manifest, media_index, project_dir) for b in active_beats]
+    resolved_probe = [_find_stream_and_shot(b, flat_manifest, media_index, project_dir, is_reel=is_reel) for b in active_beats]
     if not any(p[1] is not None for p in resolved_probe):
         return compile_christmas_mall_video(flat_manifest, media_index, project_dir, format_preset=format_preset)
 
     clips: list[TimelineClip] = []
     captions: list[CaptionCue] = []
     timeline_cursor = 0.0
-    movement_durs: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0}
+    movement_durs: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
 
     valid_entries: list[tuple[CuratedBeat, str, str, Optional[EnrichedShot]]] = [
         (b, sid, spath, sh)
@@ -903,27 +1012,32 @@ def compile_wayanad_story_film(
                 transition_out=trans,
                 transition_dur_sec=trans_dur,
                 caption_beat=cap_beat,
+                visual_effect=beat.visual_effect,
             )
         )
 
     plan_id = "plan_wayanad_reel_9x16" if is_reel else "plan_wayanad_story_film_16x9"
-    score_wav = build_three_movement_story_score(
-        DEFAULT_MUSIC_PATH.parent,
-        audio_dir / f"{plan_id}_3movement_score.wav",
-        m1_road_dur=movement_durs[1],
-        m2_night_dur=movement_durs[2],
-        m3_sunrise_dur=movement_durs[3],
+    score_wav, score_manifest = build_real_multi_movement_score(
+        audio_dir / f"{plan_id}_4movement_studio_score.wav",
+        [
+            ("highway_ride_pulse", movement_durs[1]),
+            ("forest_reality_tension", movement_durs[2]),
+            ("starry_night_wonder", movement_durs[3]),
+            ("sunrise_warm_acoustic", movement_durs[4]),
+        ],
     )
+    (audio_dir / f"{plan_id}_music_credits.json").write_text(json.dumps(score_manifest, indent=2), encoding="utf-8")
+    score_summary = " -> ".join(f"{m['artist']} - {m['title']} ({m['bpm']} BPM)" for m in score_manifest)
 
     title = (
-        "Wayanad Rs. 500 Cliff Tent, Tiger Tales & Sunrise Maggi (Director's Reel)"
+        "Wayanad v0.2 Reel — 2.5D Cliff Title, Sea of Stars, Camp Banter & Real Folk Score"
         if is_reel
-        else "Bangalore to Wayanad (Extended Director's Cut) — Heavy Bags, Wild Elephants & A Rs. 500 Starry Tent"
+        else "Bangalore to Wayanad (v0.2 Ultimate Cut) — Sea of Stars, Outside-Tent Banter, 2.5D VFX & Studio Score"
     )
     plan = EditPlan(
         project=media_index.project,
         plan_id=plan_id,
-        story_id="wayanad_extended_directors_cut_v2",
+        story_id="wayanad_ultimate_directors_cut_v0_2",
         title=title,
         format_preset=format_preset,  # type: ignore[arg-type]
         width=width,
@@ -931,16 +1045,16 @@ def compile_wayanad_story_film(
         fps=30.0,
         target_lufs=-14.0,
         music_track_path=str(score_wav.resolve()),
-        music_mood="3_movement_dynamic_score (highway_pulse -> twilight_vista_pad -> sunrise_warm_chill)",
+        music_mood=f"4_movement_studio_score ({score_summary})",
         music_bpm=96.0,
         enable_auto_vo_when_silent=True,
         clips=clips,
         captions=captions,
         retention_notes=[
-            "32-Beat Extended Director's Cut (~5m) weaving 12 native Insta360 FlowState 4K exports + multi-cam camp & real conversations",
-            "3-Movement Dynamic Emotional Soundtrack evolving across Highway -> Twilight/Starry Night -> Golden Sunrise & Farewell",
-            "Synchronized Multi-Cam Tent Lantern Cutaway + Eating Maggi Together + Twilight Cliff Tent Pitching + Saddlebags Side-Follow",
-            "Calm Indian-accented neural Storyteller (`hm_psi,hm_omega`, `lang_code='h'`, 0.88x) with generous visual payoff holds",
+            "39-Beat v0.2 Ultimate Cut weaving newly recovered Drive clips (063 cliff campfire+stars, 064 glowing tent, 082 eating at Chechi's table)",
+            "4-Movement Real Studio Soundtrack (Infraction Acoustic Folk & Drone -> Scott Buckley Starry Cello/Piano -> Infraction Indie Folk) + 3-Band Vocal-Pocket Ducking",
+            "Hero 2.5D Depth-Masked 'WAYANAD' Title floating behind moving riders & cliffside tent + Astro Night-Star Valley Glow",
+            "Live Outside-the-Tent Morning Banter (stove fire talk, Maggi salt debate, rolling mist reaction) + Calm Indian Kokoro-82M Storyteller",
         ],
     )
     (plan_dir / f"{plan_id}.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
