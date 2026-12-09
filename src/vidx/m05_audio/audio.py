@@ -86,9 +86,11 @@ def _pick_accent_word(words: list[str]) -> Optional[str]:
         "behind", "outside", "inside", "started", "didn't", "could", "would", "simply", "cannot",
     }
     hero_keywords = {
-        "bengaluru", "wayanad", "kerala", "elephants", "elephant", "tiger", "stars", "sunrise",
+        "bengaluru", "bandipur", "wayanad", "kalpetta", "kerala", "ooty", "nilgiris",
+        "kinnakorai", "kodaikanal", "poondi", "elephants", "elephant", "tiger", "stars", "sunrise",
         "maggi", "chechi", "chechi's", "parotta", "campfire", "tent", "cliff", "lifeline",
-        "rupees", "relief", "heaven", "lighter", "happier", "mist", "clouds", "salt",
+        "rupees", "relief", "heaven", "lighter", "happier", "mist", "clouds", "pines",
+        "terraces", "valley", "puppy", "mountains", "odyssey",
     }
     for w in words:
         if w.lower().strip(".,!?—-:\"'") in hero_keywords:

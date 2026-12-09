@@ -1,0 +1,17 @@
+{
+  "calm_reflective": {
+    "wav": "ref_calm_reflective.wav",
+    "dur_sec": 6.13,
+    "ref_text": "backside full of mist"
+  },
+  "hushed_awe": {
+    "wav": "ref_hushed_awe.wav",
+    "dur_sec": 10.15,
+    "ref_text": "It's like a color can switch. It's very small but very effective."
+  },
+  "warm_heartfelt": {
+    "wav": "ref_warm_heartfelt.wav",
+    "dur_sec": 9.02,
+    "ref_text": "backside full of mist we will start cooking Maggie and all no"
+  }
+}

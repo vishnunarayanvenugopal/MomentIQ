@@ -1,14 +1,18 @@
-"""Module 06C — Color Grading 2.0: Black-Anchored 33x33x33 `.cube` 3D LUTs, Skin-Vector Protection, Dehaze & CAS ($0.00 GCP).
+"""Module 06C — Color Grading 3.0: Neutral-Axis-Locked Optical Naturalism (`33x33x33` `.cube` LUTs, Skin & Mist Protection, $0.00 GCP).
 
-Implements the Principal DaVinci Colorist Judge Blueprint (`v0.4`):
-1. Black-Anchored Algebraic Filmic S-Curve (`f(0.0) == 0.0`, `f(1.0) == 1.0`) + film toe + smooth highlight shoulder
-   across true `33x33x33` tetrahedral `.cube` 3D LUTs (eliminates the `p02 = 57` milky grey haze of v0.3!).
-2. Analytical YCbCr Skin-Hue Protection Vector (`skin_w` centered at `Cr=0.595, Cb=0.425`) across all 4 LUTs so
-   foliage/shadow color splits never tint human faces green, cyan, or muddy orange.
-3. HSV `98°` Tropical Olive-to-Emerald Foliage Mask (`forest_reserve_emerald`) + Velvet-Black Night Pinning
-   (`twilight_astro_indigo`: `luma < 0.035 -> luma * 0.65`, zero double-lift noise, fire-crimson-to-amber tamer).
-4. Per-Clip Auto-Levels (`p02` black-point dehaze + `p98` compressed-ceiling stretch), damped WB match,
-   Vibrance recovery on low-sat haze, and FFmpeg Contrast-Adaptive Sharpening (`cas`).
+v0.5.0 Upgrades (Fixing v0.4 Artificial Split-Toning / Over-Contrast):
+1. Strict Neutral-Axis Invariance (`R == G == B -> out_R == out_G == out_B`):
+   - Every chromatic refinement is gated by `neutral_gate = clip(S_hsv / 0.16, 0, 1)`, guaranteeing white clouds,
+     Ooty/Kodaikanal/Poondi mountain mist, grey asphalt, and deep shadows NEVER pick up artificial teal/orange casts.
+2. Rec.709-Aware Gentle Tonal Polish (`contrast = 1.05 - 1.07`, `f(0)==0.0`, `f(1)==1.0`):
+   - Respects Insta360's native Rec.709 gamma instead of double-applying heavy log-film contrast (`1.27`),
+     preserving soft shadow gradations and crisp `1.0` daylight whites without grey sky clamping (`1/0.94` removed).
+3. Subtractive Helmholtz-Kohlrausch Color Depth (Zero Neon Saturation Boost):
+   - Gently deepens luminance (`-2%`) of high-chroma skies and Western Ghats tea/pine greens for natural 3D optical depth
+     while protecting human skin tones (`skin_w` in YCbCr).
+4. Restraint on Adaptive Filters & Sharpening:
+   - Smooth, subtle lens-glare dehaze only when `p02 >= 32`, damped WB nudge (`<= 0.045`) only on heavy color casts,
+     no global `saturation=1.16` boost, and subtle `cas=0.12` micro-clarity (eliminating v0.4's `0.32-0.50` edge halos).
 """
 
 from __future__ import annotations
@@ -46,12 +50,12 @@ def _write_cube_lut(path: Path, title: str, table_rgb: np.ndarray) -> Path:
 
 def _anchored_filmic_curve(
     x: np.ndarray,
-    contrast: float = 1.24,
-    pivot: float = 0.43,
-    toe_crush: float = 0.016,
-    shoulder_soft: float = 0.032,
+    contrast: float = 1.06,
+    pivot: float = 0.45,
+    toe_crush: float = 0.004,
+    shoulder_soft: float = 0.0,
 ) -> np.ndarray:
-    """Strictly endpoint-anchored algebraic S-curve (`f(0)==0.0`, `f(1)<=0.985`) with crisp black toe & soft sky shoulder."""
+    """Strictly endpoint-anchored gentle Rec.709 tonal curve (`f(0)==0.0`, `f(1)==1.0`)."""
 
     def _sig(v: np.ndarray | float) -> np.ndarray | float:
         d = (v - pivot) * contrast
@@ -60,9 +64,8 @@ def _anchored_filmic_curve(
     y0 = float(_sig(0.0))
     y1 = float(_sig(1.0))
     s = np.clip((_sig(x) - y0) / max(1e-6, y1 - y0), 0.0, 1.0)
-    # Subtle film toe that reaches 0 at x=0 (multiply by x/0.06 near 0 so endpoints stay monotonic!)
-    toe_env = np.clip(x / 0.05, 0.0, 1.0) * np.power(np.clip(1.0 - x / 0.24, 0.0, 1.0), 2.0)
-    shoulder = shoulder_soft * np.power(np.maximum(0.0, s - 0.84) / 0.16, 1.4)
+    toe_env = np.clip(x / 0.06, 0.0, 1.0) * np.power(np.clip(1.0 - x / 0.22, 0.0, 1.0), 2.0)
+    shoulder = shoulder_soft * np.power(np.maximum(0.0, s - 0.88) / 0.12, 1.5) * np.clip((1.0 - x) / 0.04, 0.0, 1.0)
     return np.clip(s - toe_crush * toe_env - shoulder, 0.0, 1.0)
 
 
@@ -86,7 +89,7 @@ def _rgb_grid_hue_sat(R: np.ndarray, G: np.ndarray, B: np.ndarray) -> tuple[np.n
 
 
 def ensure_cinema_cube_luts(lut_dir: Path = DEFAULT_LUT_DIR, size: int = 33) -> dict[str, Path]:
-    """Generate 4 calibrated `33x33x33` tetrahedral `.cube` 3D LUTs on disk (Color Grading 2.0)."""
+    """Generate 4 neutral-axis-locked `33x33x33` natural optical `.cube` 3D LUTs on disk (Color Grading 3.0)."""
     lut_dir.mkdir(parents=True, exist_ok=True)
     presets = [
         "dawn_highway_gold",
@@ -94,7 +97,7 @@ def ensure_cinema_cube_luts(lut_dir: Path = DEFAULT_LUT_DIR, size: int = 33) -> 
         "twilight_astro_indigo",
         "morning_kodak_warmth",
     ]
-    out_paths = {name: lut_dir / f"{name}_v2.cube" for name in presets}
+    out_paths = {name: lut_dir / f"{name}_v3.cube" for name in presets}
     if all(p.exists() and p.stat().st_size > 100_000 for p in out_paths.values()):
         return out_paths
 
@@ -102,52 +105,65 @@ def ensure_cinema_cube_luts(lut_dir: Path = DEFAULT_LUT_DIR, size: int = 33) -> 
     R, G, B = np.meshgrid(grid, grid, grid, indexing="ij")
     luma = 0.2126 * R + 0.7152 * G + 0.0722 * B
 
-    # Shadow weight vanishes cleanly at pure black (luma=0) so black stays 0.00000!
-    black_guard = np.clip(luma / 0.06, 0.0, 1.0)
-    shadow_w = np.clip(1.0 - luma * 1.9, 0.0, 1.0) * black_guard
-    hi_w = np.clip((luma - 0.44) * 1.8, 0.0, 1.0)
+    H_deg, S_hsv = _rgb_grid_hue_sat(R, G, B)
+
+    # Neutral-axis & endpoint guards: zero chromatic tint on greys/whites/mist/blacks!
+    end_guard = np.clip(luma / 0.06, 0.0, 1.0) * np.clip((1.0 - luma) / 0.06, 0.0, 1.0)
+    neutral_gate = np.clip((S_hsv - 0.03) / 0.15, 0.0, 1.0) * end_guard
 
     # Analytical YCbCr Human Skin-Hue Protection Vector (protects Indian & warm skin tones!)
     Cb = 0.5 - 0.168736 * R - 0.331264 * G + 0.5 * B
     Cr = 0.5 + 0.5 * R - 0.418688 * G - 0.081312 * B
-    skin_w = np.exp(-(((Cr - 0.595) / 0.068) ** 2 + ((Cb - 0.425) / 0.068) ** 2))
-    skin_w *= np.clip((luma - 0.07) * 4.2, 0.0, 1.0)
+    skin_w = np.exp(-(((Cr - 0.595) / 0.072) ** 2 + ((Cb - 0.425) / 0.072) ** 2))
+    skin_w *= np.clip((luma - 0.07) * 4.0, 0.0, 1.0)
 
-    H_deg, S_hsv = _rgb_grid_hue_sat(R, G, B)
+    # Subtractive sky-blue optical density mask (H ~ 205 deg: deepens bright sky blue subtly without tinting white clouds)
+    sky_diff = np.minimum(np.abs(H_deg - 208.0), 360.0 - np.abs(H_deg - 208.0))
+    sky_w = np.exp(-((sky_diff / 34.0) ** 2)) * neutral_gate * (1.0 - skin_w)
 
-    # 1. Dawn Highway Gold (v2): anchored crisp asphalt blacks, cool slate-teal road shadows, warm golden sunrise sky
-    r1 = _anchored_filmic_curve(R, 1.24, 0.43, 0.018) - 0.014 * shadow_w * (1.0 - skin_w) + 0.036 * hi_w
-    g1 = _anchored_filmic_curve(G, 1.23, 0.43, 0.018) + 0.016 * hi_w
-    b1 = _anchored_filmic_curve(B, 1.21, 0.43, 0.018) + 0.022 * shadow_w * (1.0 - skin_w) - 0.028 * hi_w
-    _write_cube_lut(out_paths["dawn_highway_gold"], "VidX v2 Dawn Highway Gold 33", np.stack([r1, g1, b1], axis=-1))
+    # 1. Dawn Highway Natural Gold (v3): clean neutral asphalt & clouds, subtle golden sunlight warmth, rich natural sky blue
+    base_r1 = _anchored_filmic_curve(R, 1.06, 0.45, 0.004)
+    base_g1 = _anchored_filmic_curve(G, 1.06, 0.45, 0.004)
+    base_b1 = _anchored_filmic_curve(B, 1.06, 0.45, 0.004)
+    warm_sun_w = np.clip((luma - 0.35) * 1.4, 0.0, 1.0) * neutral_gate * (1.0 - sky_w) * (1.0 - skin_w * 0.5)
+    r1 = base_r1 + 0.009 * warm_sun_w - 0.014 * sky_w
+    g1 = base_g1 + 0.003 * warm_sun_w - 0.008 * sky_w
+    b1 = base_b1 - 0.007 * warm_sun_w - 0.004 * sky_w
+    _write_cube_lut(out_paths["dawn_highway_gold"], "VidX v3 Natural Dawn Gold 33", np.stack([r1, g1, b1], axis=-1))
 
-    # 2. Forest Reserve Emerald (v2): shifts dusty yellow-olive foliage (H~98 deg) into lush Kerala emerald while protecting skin
-    hue_diff = np.minimum(np.abs(H_deg - 96.0), 360.0 - np.abs(H_deg - 96.0))
-    foliage_w = np.exp(-((hue_diff / 38.0) ** 2)) * np.clip(S_hsv * 2.4, 0.0, 1.0) * (1.0 - skin_w) * black_guard
-    r2 = _anchored_filmic_curve(R, 1.27, 0.43, 0.018) - 0.044 * foliage_w + 0.026 * hi_w * (1.0 - foliage_w)
-    g2 = _anchored_filmic_curve(G, 1.25, 0.43, 0.018) + 0.018 * foliage_w + 0.008 * hi_w
-    b2 = _anchored_filmic_curve(B, 1.23, 0.43, 0.018) + 0.022 * foliage_w - 0.022 * hi_w * (1.0 - foliage_w)
-    _write_cube_lut(out_paths["forest_reserve_emerald"], "VidX v2 Forest Reserve Emerald 33", np.stack([r2, g2, b2], axis=-1))
+    # 2. Forest & Tea-Hill Natural Green (v3): true-to-life Nilgiris/Kodaikanal/Wayanad greens (zero cyan/neon shift!)
+    hue_diff = np.minimum(np.abs(H_deg - 94.0), 360.0 - np.abs(H_deg - 94.0))
+    foliage_w = np.exp(-((hue_diff / 32.0) ** 2)) * neutral_gate * (1.0 - skin_w)
+    base_r2 = _anchored_filmic_curve(R, 1.07, 0.45, 0.004)
+    base_g2 = _anchored_filmic_curve(G, 1.07, 0.45, 0.004)
+    base_b2 = _anchored_filmic_curve(B, 1.07, 0.45, 0.004)
+    # Gentle subtractive foliage depth (-1.4% R, -0.4% G, +0.3% B on green leaves only; dirt roads & white mist stay 100% natural!)
+    r2 = base_r2 - 0.014 * foliage_w - 0.012 * sky_w
+    g2 = base_g2 - 0.003 * foliage_w - 0.006 * sky_w
+    b2 = base_b2 + 0.003 * foliage_w - 0.002 * sky_w
+    _write_cube_lut(out_paths["forest_reserve_emerald"], "VidX v3 Natural Mountain Foliage 33", np.stack([r2, g2, b2], axis=-1))
 
-    # 3. Twilight Astro Indigo (v2): velvet black night sky (<0.035 pinned!), fire-crimson-to-amber skin protection, sapphire shadows
+    # 3. Twilight & Campfire Natural Night (v3): clean dark sky (no noisy shadow lift), natural warm firelight without purple trees
     night_curve = np.where(
-        luma < 0.035,
-        luma * 0.68,
-        0.0238 + 0.9762 * np.power(np.clip((luma - 0.035) / 0.965, 0.0, 1.0), 0.85),
+        luma < 0.030,
+        luma * 0.82,
+        0.0246 + 0.9754 * np.power(np.clip((luma - 0.030) / 0.970, 0.0, 1.0), 0.93),
     )
     gain = night_curve / np.maximum(luma, 1e-4)
-    fire_red_w = np.clip((R - G - 0.08) * 3.0, 0.0, 1.0) * (1.0 - hi_w * 0.6) * black_guard
-    cool_night_w = (1.0 - fire_red_w) * (1.0 - skin_w) * shadow_w
-    r3 = np.clip(R * gain, 0.0, 1.0) - 0.064 * fire_red_w - 0.018 * cool_night_w + 0.012 * hi_w
-    g3 = np.clip(G * gain, 0.0, 1.0) + 0.038 * fire_red_w
-    b3 = np.clip(B * gain, 0.0, 1.0) + 0.012 * fire_red_w * skin_w + 0.034 * cool_night_w
-    _write_cube_lut(out_paths["twilight_astro_indigo"], "VidX v2 Twilight Astro Indigo 33", np.stack([r3, g3, b3], axis=-1))
+    fire_red_w = np.clip((R - G - 0.12) * 2.5, 0.0, 1.0) * neutral_gate
+    r3 = np.clip(R * gain, 0.0, 1.0) - 0.024 * fire_red_w
+    g3 = np.clip(G * gain, 0.0, 1.0) + 0.014 * fire_red_w
+    b3 = np.clip(B * gain, 0.0, 1.0) + 0.004 * fire_red_w * skin_w
+    _write_cube_lut(out_paths["twilight_astro_indigo"], "VidX v3 Natural Night Campfire 33", np.stack([r3, g3, b3], axis=-1))
 
-    # 4. Morning Kodak Vision3 Warmth (v2): anchored crisp shadows, Kodak peach-gold skin protection, creamy sky roll-off
-    r4 = _anchored_filmic_curve(R, 1.22, 0.44, 0.016, 0.036) + 0.018 * skin_w + 0.022 * hi_w
-    g4 = _anchored_filmic_curve(G, 1.21, 0.44, 0.016, 0.036) + 0.008 * skin_w + 0.009 * hi_w
-    b4 = _anchored_filmic_curve(B, 1.19, 0.44, 0.016, 0.036) - 0.018 * hi_w + 0.008 * shadow_w * (1.0 - skin_w)
-    _write_cube_lut(out_paths["morning_kodak_warmth"], "VidX v2 Morning Kodak Warmth 33", np.stack([r4, g4, b4], axis=-1))
+    # 4. Morning & Village Natural Daylight (v3): airy daylight, protected natural skin, pure silvery mountain mist
+    base_r4 = _anchored_filmic_curve(R, 1.05, 0.45, 0.003)
+    base_g4 = _anchored_filmic_curve(G, 1.05, 0.45, 0.003)
+    base_b4 = _anchored_filmic_curve(B, 1.05, 0.45, 0.003)
+    r4 = base_r4 + 0.006 * skin_w * end_guard - 0.010 * sky_w
+    g4 = base_g4 + 0.002 * skin_w * end_guard - 0.005 * sky_w
+    b4 = base_b4 - 0.003 * skin_w * end_guard
+    _write_cube_lut(out_paths["morning_kodak_warmth"], "VidX v3 Natural Daylight Warmth 33", np.stack([r4, g4, b4], axis=-1))
 
     return out_paths
 
@@ -226,7 +242,7 @@ def build_clip_color_grade_filter(
     visual_effect: Optional[str] = None,
     lut_dir: Path = DEFAULT_LUT_DIR,
 ) -> str:
-    """Return an FFmpeg video filter chain (starting with `,`) for 4-Stage Cinema Color Grading 2.0 + CAS."""
+    """Return an FFmpeg video filter chain (starting with `,`) for Natural Optical Color Grading 3.0."""
     if not preset_name and not visual_effect:
         return ""
 
@@ -237,53 +253,43 @@ def build_clip_color_grade_filter(
     is_night = visual_effect in {"astro_night_glow", "starlight_bokeh_parallax_title"} or preset_name == "twilight_astro_indigo"
 
     if is_night:
-        # Stage 1 (Night): Temporal denoise ONLY — NO Stage-1 lift curve so twilight_astro_indigo_v2 keeps velvet-black night sky!
-        chain.append("hqdn3d=1.1:0.9:2.0:1.5")
+        chain.append("hqdn3d=1.0:0.8:1.8:1.4")
+        # Tame heavy 2200K tungsten/amber fairy-light camera WB wash (keeps golden warmth without 200+ HSV chroma clipping!)
+        if m["sat_mean"] > 142.0 and m["lab_b"] > 20.0:
+            chain.append("colorbalance=rm=-0.055:bm=0.065,eq=saturation=0.72")
     else:
-        clip_hi = m["clipped_white_pct"]
         p02, p50, p98 = m["p02"], m["p50"], m["p98"]
-        face_l = m["face_luma"]
 
-        # Black-point dehaze anchor when misty lens flare lifts p02 >= 24 (fixes seg_01 & seg_28..34 milky wash!)
-        black_in = round(min(0.16, max(0.02, (p02 - 10.0) / 255.0 * 0.75)), 3) if p02 >= 24.0 else 0.0
+        # Gentle lens-glare dehaze ONLY when severe morning/sunset lens dust lifts darkest shadow p02 >= 34
+        if p02 >= 34.0 and p98 >= 190.0:
+            black_in = round(min(0.135, (p02 - 18.0) / 255.0 * 0.68), 3)
+            if black_in >= 0.025:
+                hi_end = "0.86/0.86 1/0.96" if m["clipped_white_pct"] > 16.0 else "1/1"
+                chain.append(f"curves=m='0/0 {black_in:.3f}/0.016 0.50/0.50 {hi_end}'")
+        elif m["clipped_white_pct"] > 18.0:
+            # Soft sky-glare shoulder on backlit mist mornings so clipped >=248 white sky stays <18%
+            chain.append("curves=m='0/0 0.50/0.51 0.84/0.85 1/0.95'")
+        elif p98 < 182.0 and p50 < 82.0:
+            # Subtle exposure recovery ONLY on genuinely underexposed shaded interiors (e.g. under shop awning)
+            chain.append("eq=gamma=1.08:brightness=0.015")
 
-        if clip_hi >= 9.0:
-            # Backlit sky soft-knee roll-off + black-point dehaze + midtone subject clarity
-            b_pt = f"{black_in:.3f}/0.015 " if black_in >= 0.03 else ""
-            mid_y = "0.31" if (0 < face_l < 105 or p50 < 125) else "0.27"
-            chain.append(f"curves=m='0/0 {b_pt}0.24/{mid_y} 0.54/0.59 0.84/0.86 1/0.94'")
-        elif p98 < 208.0 or p50 < 92.0:
-            # Compressed white ceiling / dim daytime shopfront recovery (fixes seg_36 p98=153 & seg_38!)
-            white_in = round(max(0.68, min(0.94, (p98 + 16.0) / 255.0)), 3)
-            b_pt = f"{black_in:.3f}/0.015 " if black_in >= 0.03 else ""
-            chain.append(f"curves=m='0/0 {b_pt}0.25/0.31 0.55/0.63 {white_in:.3f}/0.94 1/0.97'")
-            if p50 < 88.0:
-                chain.append("eq=gamma=1.12:saturation=1.06")
-        elif black_in >= 0.035:
-            # Pure haze removal on washed-out morning highway shots (fixes seg_01!)
-            chain.append(f"curves=m='0/0 {black_in:.3f}/0.014 0.50/0.52 1/0.98'")
-
-        # Stage 2: Damped LAB White-Balance Normalization AFTER tonal stretch (prevents muddy-orange dark faces!)
+        # Gentle WB correction ONLY on heavy color casts (|lab_b| > 14), capped at +-0.045 so faces never turn orange/cyan
         lab_b = m["lab_b"]
-        if lab_b < -7.5:
-            warm_shift = min(0.105, round((-7.5 - lab_b) * 0.0065 + 0.025, 3))
-            chain.append(
-                f"colorbalance=rm={warm_shift:.3f}:bm=-{warm_shift:.3f}:rh={warm_shift*0.65:.3f}:bh=-{warm_shift*0.65:.3f}"
-            )
-        elif lab_b > 14.0:
-            cool_shift = min(0.10, round((lab_b - 14.0) * 0.007 + 0.02, 3))
+        if lab_b < -11.0:
+            warm_shift = min(0.045, round((-11.0 - lab_b) * 0.0038 + 0.012, 3))
+            chain.append(f"colorbalance=rm={warm_shift:.3f}:bm=-{warm_shift:.3f}")
+        elif lab_b > 19.0:
+            cool_shift = min(0.045, round((lab_b - 19.0) * 0.0038 + 0.012, 3))
             chain.append(f"colorbalance=rm=-{cool_shift:.3f}:bm={cool_shift:.3f}")
 
-    # Stage 3: Act-Aware 33x33x33 Tetrahedral `.cube` Film LUT
+    # Stage 3: Neutral-Axis-Locked 33x33x33 Natural Optical `.cube` LUT
     chosen_preset = preset_name or ("twilight_astro_indigo" if is_night else None)
     if chosen_preset and chosen_preset in luts:
         lut_file = str(luts[chosen_preset].resolve()).replace("\\", "/").replace(":", "\\:")
         chain.append(f"lut3d=file='{lut_file}':interp=tetrahedral")
 
-    # Stage 4: Vibrance Color Separation + Contrast-Adaptive Sharpening (`cas`)
-    if (not is_night) and m["sat_mean"] < 62.0:
-        chain.append("eq=saturation=1.16")
-    cas_strength = 0.40 if is_night else (0.50 if m["lap_sharp"] < 140.0 else 0.32)
+    # Stage 4: Subtle optical micro-clarity ONLY (cas=0.12; zero neon saturation boost, zero sharpening halos)
+    cas_strength = 0.10 if is_night else 0.12
     chain.append(f"cas=strength={cas_strength:.2f}")
 
     return ("," + ",".join(chain)) if chain else ""

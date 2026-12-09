@@ -96,6 +96,12 @@ def test_color_grading_v2_black_anchored_33_luts_and_cas(tmp_path: Path) -> None
         # Pure black entry (first RGB triplet after 4 header lines) must stay anchored at 0.00000!
         r0, g0, b0 = (float(x) for x in txt[4].split())
         assert r0 <= 0.001 and g0 <= 0.001 and b0 <= 0.001, f"{name} lifted pure black: {(r0, g0, b0)}"
+        # Pure white entry (last RGB triplet) & mid-grey neutral diagonal must stay untinted (Color Grading 3.0 naturalism!)
+        rw, gw, bw = (float(x) for x in txt[-1].split())
+        assert rw >= 0.995 and gw >= 0.995 and bw >= 0.995, f"{name} dulled pure white: {(rw, gw, bw)}"
+        mid_idx = 4 + 16 * (33 * 33 + 33 + 1)
+        rm, gm, bm = (float(x) for x in txt[mid_idx].split())
+        assert max(rm, gm, bm) - min(rm, gm, bm) <= 0.003, f"{name} tinted neutral mid-grey: {(rm, gm, bm)}"
 
     vid = _make_test_clip(tmp_path / "grade_src.mp4")
     vf = build_clip_color_grade_filter(str(vid), 0.0, 1.2, preset_name="forest_reserve_emerald", lut_dir=tmp_path / "luts_v2")

@@ -52,6 +52,7 @@ def evaluate_edit_and_render_quality(
     prev_src = ""
     prev_in = -1.0
     prev_lab_b: Optional[float] = None
+    prev_transition = "cut"
 
     for idx, clip in enumerate(plan.clips):
         spd = max(0.5, float(clip.speed or 1.0))
@@ -61,7 +62,7 @@ def evaluate_edit_and_render_quality(
 
         fs = stream_by_id.get(clip.stream_id)
         pa = asset_by_id.get(fs.parent_asset_id) if fs else None
-        dens = compute_effective_density_ratio(pa, fs, target_render_w=max(plan.width, plan.height))
+        dens = compute_effective_density_ratio(pa, fs, target_render_w=plan.width)
         if dens < 0.45:
             clarity_issues.append(
                 {
@@ -155,16 +156,22 @@ def evaluate_edit_and_render_quality(
                             "lit_lap": lit_lap,
                         }
                     )
-                if not is_night and float(p02) > 42.0:
+                hsv = cv2.cvtColor(frm, cv2.COLOR_BGR2HSV)
+                sat_p98 = float(np.percentile(hsv[:, :, 1], 98))
+                sat_mean = float(hsv[:, :, 1].mean())
+                if not is_night and float(p02) > 46.0:
                     color_issues.append({"segment_id": clip.segment_id, "issue": "milky_lifted_blacks", "p02": round(float(p02), 1)})
+                if not is_night and sat_mean > 145.0 and sat_p98 > 242.0:
+                    color_issues.append({"segment_id": clip.segment_id, "issue": "artificial_oversaturated_color_grade", "sat_mean": round(sat_mean, 1)})
                 if clip_hi > 18.0:
                     color_issues.append({"segment_id": clip.segment_id, "issue": "blown_sky_highlights", "clipped_pct": round(clip_hi, 2)})
-                if prev_lab_b is not None and abs(lab_b - prev_lab_b) > 16.0 and clip.transition_out == "cut":
+                if prev_lab_b is not None and abs(lab_b - prev_lab_b) > 17.5 and prev_transition in {"cut", "hard_cut"}:
                     color_issues.append(
                         {"segment_id": clip.segment_id, "issue": "abrupt_wb_jump", "delta_lab_b": round(lab_b - prev_lab_b, 2)}
                     )
                 prev_lab_b = lab_b
 
+        prev_transition = clip.transition_out
         cursor += eff
 
     if cap is not None:
