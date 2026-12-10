@@ -55,22 +55,72 @@ DEFAULT_KOKORO_VOICE = "hm_omega,hm_psi"
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _CREATOR_REF_DIR = _REPO_ROOT / "assets" / "voice_refs" / "creator_dji_mic"
 
-# Verbatim Whisper-matched acoustic prompts for zero-spillover ICL emotional conditioning
-_CREATOR_MOOD_REFS: dict[str, tuple[str, str, float]] = {
-    "calm_reflective": (
-        "ref_hushed_awe.wav",
-        "It's like a color can switch. It's very small, but very effective.",
+# Verbatim Whisper-verified 6-Emotion Creator DJI Mic Mini Reference Bank (zero-spillover ICL conditioning):
+# tuple: (wav_filename, verbatim_ref_text, base_temp, target_max_wpm, eq_and_lufs_af)
+_CREATOR_MOOD_REFS: dict[str, tuple[str, str, float, float, str]] = {
+    "dawn_anticipation": (
+        "ref_01_dawn_anticipation.wav",
+        "We don't know where to go after reaching. We only know we have to reach Vaira.",
         0.78,
+        136.0,
+        "highpass=f=78,equalizer=f=145:t=q:w=1.0:g=1.2,equalizer=f=2900:t=q:w=1.3:g=0.8,loudnorm=I=-15.4:TP=-1.5:LRA=9.0",
+    ),
+    "open_road_euphoria": (
+        "ref_02_open_road_euphoria.wav",
+        "Then, yeah, first we found a bus stop because nothing was planned.",
+        0.82,
+        139.0,
+        "highpass=f=80,equalizer=f=155:t=q:w=1.0:g=1.0,equalizer=f=3100:t=q:w=1.3:g=1.0,loudnorm=I=-15.2:TP=-1.5:LRA=9.5",
+    ),
+    "hushed_wonder_tension": (
+        "ref_03_hushed_wonder_tension.wav",
+        "it's like color can switch it's very small but very effective.",
+        0.74,
+        128.0,
+        "highpass=f=72,equalizer=f=128:t=q:w=0.9:g=1.8,equalizer=f=3900:t=q:w=1.6:g=-1.8,loudnorm=I=-16.6:TP=-1.5:LRA=8.5",
+    ),
+    "gritty_tired_honesty": (
+        "ref_04_gritty_tired_honesty.wav",
+        "So after reaching Vainad we found a bus stop and we stopped our bike there Then we started calling some 10 people from google.",
+        0.77,
+        134.0,
+        "highpass=f=76,equalizer=f=138:t=q:w=0.95:g=1.5,equalizer=f=3600:t=q:w=1.5:g=-1.2,loudnorm=I=-15.8:TP=-1.5:LRA=9.0",
+    ),
+    "warm_smiling_gratitude": (
+        "ref_05_warm_smiling_gratitude.wav",
+        "yeah now coffee is ready.",
+        0.81,
+        134.0,
+        "highpass=f=76,equalizer=f=142:t=q:w=1.0:g=1.4,equalizer=f=2650:t=q:w=1.3:g=0.7,loudnorm=I=-15.6:TP=-1.5:LRA=9.0",
+    ),
+    "midnight_campfire_intimacy": (
+        "ref_06_midnight_campfire_intimacy.wav",
+        "Backside, pull up, missed.",
+        0.75,
+        127.0,
+        "highpass=f=72,equalizer=f=125:t=q:w=0.9:g=1.9,equalizer=f=3800:t=q:w=1.6:g=-1.7,loudnorm=I=-16.5:TP=-1.5:LRA=8.5",
+    ),
+    # Legacy aliases mapped cleanly onto the 6-emotion bank:
+    "calm_reflective": (
+        "ref_06_midnight_campfire_intimacy.wav",
+        "Backside, pull up, missed.",
+        0.76,
+        131.0,
+        "highpass=f=75,equalizer=f=135:t=q:w=0.95:g=1.5,equalizer=f=3850:t=q:w=1.6:g=-1.5,loudnorm=I=-16.0:TP=-1.5:LRA=9.0",
     ),
     "hushed_awe": (
-        "ref_hushed_awe.wav",
-        "It's like a color can switch. It's very small, but very effective.",
-        0.75,
+        "ref_03_hushed_wonder_tension.wav",
+        "it's like color can switch it's very small but very effective.",
+        0.74,
+        128.0,
+        "highpass=f=72,equalizer=f=128:t=q:w=0.9:g=1.8,equalizer=f=3900:t=q:w=1.6:g=-1.8,loudnorm=I=-16.6:TP=-1.5:LRA=8.5",
     ),
     "warm_heartfelt": (
-        "ref_hushed_awe.wav",
-        "It's like a color can switch. It's very small, but very effective.",
-        0.83,
+        "ref_05_warm_smiling_gratitude.wav",
+        "yeah now coffee is ready.",
+        0.81,
+        134.0,
+        "highpass=f=76,equalizer=f=142:t=q:w=1.0:g=1.4,equalizer=f=2650:t=q:w=1.3:g=0.7,loudnorm=I=-15.6:TP=-1.5:LRA=9.0",
     ),
 }
 
@@ -118,49 +168,36 @@ def infer_svara_emotion_tag(text: str) -> str:
     return "<clear>"
 
 
-def infer_creator_mood(text: str) -> str:
-    """Choose expressive emotional register (`hushed_awe`, `warm_heartfelt`, or `calm_reflective`) per beat."""
+def infer_creator_mood(text: str, explicit_emotion: Optional[str] = None) -> str:
+    """Choose expressive 6-emotion register (`dawn_anticipation`, `open_road_euphoria`, `hushed_wonder_tension`, `gritty_tired_honesty`, `warm_smiling_gratitude`, `midnight_campfire_intimacy`)."""
+    if explicit_emotion and explicit_emotion in _CREATOR_MOOD_REFS:
+        return explicit_emotion
     low = text.lower()
+    if any(k in low for k in ("campfire", "midnight", "wood fire", "fairy lights", "lantern", "late at night", "around the fire")):
+        return "midnight_campfire_intimacy"
+    if any(k in low for k in ("bus stop", "nothing planned", "full", "nowhere to sleep", "steep", "rocky", "risky", "tired", "calling", "check post", "difficult")):
+        return "gritty_tired_honesty"
     if any(
         k in low
         for k in (
-            "pure relief",
-            "worth it",
-            "maggi",
-            "five-star",
-            "heaven",
-            "lighter",
-            "happier",
-            "grinning",
-            "parotta",
-            "chechi",
-            "puppy",
-            "smiling",
-            "laugh",
-            "thrilled",
+            "pure relief", "worth it", "maggi", "five-star", "heaven", "grinning",
+            "parotta", "chechi", "puppy", "smiling", "chai", "tea", "invited", "coffee", "chicken", "lifeline",
         )
     ):
-        return "warm_heartfelt"
+        return "warm_smiling_gratitude"
     if any(
         k in low
         for k in (
-            "elephant",
-            "quiet",
-            "stars",
-            "night",
-            "dark",
-            "tent",
-            "nine hundred",
-            "900",
-            "mist",
-            "fog",
-            "heavy",
-            "worry",
-            "nowhere to sleep",
+            "elephant", "tusker", "quiet", "stars", "tiger", "nine hundred", "900",
+            "sheer", "drop", "mist", "fog", "silent", "ten feet",
         )
     ):
-        return "hushed_awe"
-    return "calm_reflective"
+        return "hushed_wonder_tension"
+    if any(k in low for k in ("six fifty", "6:5", "morning", "sunrise", "first light", "dawn", "leaving bengaluru")):
+        return "dawn_anticipation"
+    if any(k in low for k in ("hairpin", "tea gardens", "ooty", "pine", "cathedral", "freedom", "climbing", "open road", "summit")):
+        return "open_road_euphoria"
+    return "midnight_campfire_intimacy"
 
 
 def infer_rumik_delivery_description(text: str) -> str:
@@ -208,6 +245,35 @@ def _prepare_svara_male_prompt(clean_text: str, emotion_tag: str = "") -> str:
     if emotion_tag == "<clear>":
         return f"{txt} <clear>".strip()
     return txt
+
+
+def split_into_full_thought_sentences(text: str) -> list[tuple[str, float]]:
+    """Preserve complete sentence thoughts (no mid-sentence comma-chopping!) so Qwen3-TTS keeps natural human pitch contours."""
+    txt = text.replace("<sigh>", "... ").replace("<chuckle>", ", ").replace("<laugh>", ", ")
+    txt = strip_vocalization_tags_for_captions(_prepare_spoken_indian_english_text(txt))
+    # Convert dramatic em-dashes into organic internal ellipses inside the same continuous pitch pass
+    txt = re.sub(r"\s*(?:—|--)\s*", "... ", txt)
+    txt = re.sub(r"\s+\.\.\.", "...", txt)
+    raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", txt) if s.strip()]
+    out: list[tuple[str, float]] = []
+    for i, s in enumerate(raw_sents):
+        words = s.split()
+        # Only split an ultra-long >26-word run-on at a midpoint ellipsis/comma so tokens stay crisp
+        if len(words) > 26 and (", " in s or "... " in s):
+            sep = "... " if "... " in s else ", "
+            parts = [p.strip() for p in s.split(sep) if p.strip()]
+            mid = max(1, len(parts) // 2)
+            p1 = sep.join(parts[:mid]).rstrip(",.") + "..."
+            p2 = sep.join(parts[mid:])
+            if p2 and p2[-1] not in ".!?":
+                p2 += "."
+            out.append((p1, 0.34))
+            out.append((p2, 0.42 if i < len(raw_sents) - 1 else 0.0))
+        else:
+            if s[-1] not in ".!?":
+                s += "."
+            out.append((s, 0.42 if i < len(raw_sents) - 1 else 0.0))
+    return out
 
 
 def split_into_expressive_breath_clauses(text: str) -> list[tuple[str, float]]:
@@ -428,74 +494,76 @@ def pre_synthesize_calm_narration(
     *,
     voice: str = DEFAULT_SVARA_VOICE,
     delivery_description: Optional[str] = None,
+    scene_emotion: Optional[str] = None,
     model_repo: str = DEFAULT_SVARA_MODEL,
 ) -> tuple[Optional[Path], float, str]:
-    """Synthesize expressive Indian Male Creator speech ONCE into `cache_dir` and return `(wav_path, natural_dur_sec, engine)`."""
+    """Synthesize scene-emotion-coupled Indian Male Creator speech ONCE into `cache_dir` and return `(wav_path, natural_dur_sec, engine)`."""
     clean_text = " ".join(text.strip().split())
     if not clean_text:
         return None, 0.0, "none"
 
     engine_pref = os.environ.get("VIDX_TTS_ENGINE", "qwen3_creator").lower()
-    mood = infer_creator_mood(clean_text)
+    mood = infer_creator_mood(clean_text, explicit_emotion=scene_emotion)
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha1(f"{engine_pref}|v05_clause_paced|{mood}|{voice}|{clean_text}".encode("utf-8")).hexdigest()[:12]
-    cached_wav = cache_dir / f"vo_v05_{digest}.wav"
+    digest = hashlib.sha1(f"{engine_pref}|v06_full_thought_6emo|{mood}|{voice}|{clean_text}".encode("utf-8")).hexdigest()[:12]
+    cached_wav = cache_dir / f"vo_v06_{digest}.wav"
     if cached_wav.exists() and cached_wav.stat().st_size > 400:
         dur = _probe_wav_duration(cached_wav)
         if dur > 0.2:
             if engine_pref in {"qwen3", "qwen3_creator", "creator_clone"}:
-                eng_lbl = f"qwen3_1.7b_creator_clone:{mood}"
+                eng_lbl = f"qwen3_1.7b_creator_6emo:{mood}"
             elif engine_pref == "rumik":
                 eng_lbl = f"rumik_oss_1_indian:{voice}"
             else:
                 eng_lbl = f"svara_tts_indian_male:{voice}"
             return cached_wav, round(dur, 3), eng_lbl
 
-    # 1. Primary v0.5 Engine: Expressive Clause-Paced Qwen3-TTS 1.7B Creator Voice Clone
+    # 1. Primary v0.6 Engine: 6-Emotion Scene-Coupled Full-Thought Qwen3-TTS 1.7B Creator Voice Clone
     qwen3_model = _get_qwen3_creator_model()
     if qwen3_model is not None:
         raw_tmp = cache_dir / f"_raw_qwen3_{digest}.wav"
         try:
-            ref_fname, ref_txt, base_temp = _CREATOR_MOOD_REFS.get(mood, _CREATOR_MOOD_REFS["calm_reflective"])
+            ref_fname, ref_txt, base_temp, target_max_wpm, eq_lufs_af = _CREATOR_MOOD_REFS.get(
+                mood, _CREATOR_MOOD_REFS["midnight_campfire_intimacy"]
+            )
             ref_wav = _CREATOR_REF_DIR / ref_fname
             if not ref_wav.exists():
                 ref_wav = _CREATOR_REF_DIR / "ref_hushed_awe.wav"
-                ref_txt = _CREATOR_MOOD_REFS["hushed_awe"][1]
+                ref_txt = _CREATOR_MOOD_REFS["hushed_wonder_tension"][1]
 
-            clauses = split_into_expressive_breath_clauses(clean_text)
+            thoughts = split_into_full_thought_sentences(clean_text)
             sr = int(getattr(qwen3_model, "sample_rate", 24000))
             rng = np.random.default_rng(108)
 
-            for temp_offset in (0.0, -0.08):
+            for temp_offset in (0.0, -0.07):
                 assembled: list[np.ndarray] = []
-                for c_txt, pause_sec in clauses:
-                    prompt_txt = c_txt[:-1] + "..." if c_txt.endswith(",") else c_txt
-                    # Strict 12.5 Hz token bound (~20 tokens/word + 80 buffer) prevents runaway generation
-                    c_max_tokens = max(140, min(520, len(prompt_txt.split()) * 22 + 80))
+                for t_txt, pause_sec in thoughts:
+                    # Full-sentence 12.5 Hz token bound (~22 tokens/word + 95 buffer) preserves complete pitch contour without runaway
+                    t_max_tokens = max(160, min(640, len(t_txt.split()) * 22 + 95))
                     chunks = [
                         np.array(r.audio, dtype=np.float32).reshape(-1)
                         for r in qwen3_model.generate(
-                            text=prompt_txt,
+                            text=t_txt,
                             ref_audio=str(ref_wav),
                             ref_text=ref_txt,
                             lang_code="english",
                             temperature=max(0.62, base_temp + temp_offset),
                             top_k=45,
                             top_p=0.93,
-                            repetition_penalty=1.36,
-                            max_tokens=c_max_tokens,
+                            repetition_penalty=1.34,
+                            max_tokens=t_max_tokens,
                         )
                         if getattr(r, "audio", None) is not None
                     ]
                     if not chunks:
                         continue
-                    c_audio = np.concatenate(chunks, axis=0) if len(chunks) > 1 else chunks[0]
-                    c_trimmed = _trim_clause_silence_and_fade(c_audio, sr)
-                    assembled.append(c_trimmed)
+                    t_audio = np.concatenate(chunks, axis=0) if len(chunks) > 1 else chunks[0]
+                    t_trimmed = _trim_clause_silence_and_fade(t_audio, sr)
+                    assembled.append(t_trimmed)
                     if pause_sec > 0:
                         pause_n = int(pause_sec * sr)
-                        assembled.append(rng.normal(0.0, 0.0011, size=pause_n).astype(np.float32))
+                        assembled.append(rng.normal(0.0, 0.0009, size=pause_n).astype(np.float32))
 
                 if not assembled:
                     continue
@@ -506,18 +574,15 @@ def pre_synthesize_calm_narration(
                     break
 
             if raw_tmp.exists() and raw_tmp.stat().st_size > 400:
-                # Zero-warp warm documentary vocal master (gentle 0.92x relaxation whenever WPM > 138 for calm ~130 WPM pocket)
+                # Zero-formant-warp pitch-invariant WSOLA pace governor + scene-coupled acoustic presence!
                 raw_dur = _probe_wav_duration(raw_tmp)
                 word_cnt = len(strip_vocalization_tags_for_captions(clean_text).split())
                 wpm = word_cnt / max(raw_dur / 60.0, 1e-4)
-                pace_af = "atempo=0.92," if wpm > 138.0 else ""
-                studio_af = (
-                    f"{pace_af}"
-                    "highpass=f=78,"
-                    "equalizer=f=135:t=q:w=0.9:g=1.4,"
-                    "equalizer=f=3850:t=q:w=1.6:g=-1.5,"
-                    "loudnorm=I=-16.0:TP=-1.5:LRA=9.0"
-                )
+                pace_af = ""
+                if wpm > target_max_wpm:
+                    relax = max(0.86, min(0.96, target_max_wpm / wpm))
+                    pace_af = f"atempo={relax:.3f},"
+                studio_af = f"{pace_af}{eq_lufs_af}"
                 subprocess.run(
                     ["ffmpeg", "-y", "-i", str(raw_tmp), "-af", studio_af, "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(cached_wav)],
                     check=True,
@@ -525,7 +590,7 @@ def pre_synthesize_calm_narration(
                 )
                 raw_tmp.unlink(missing_ok=True)
                 if cached_wav.exists() and cached_wav.stat().st_size > 400:
-                    return cached_wav, round(_probe_wav_duration(cached_wav), 3), f"qwen3_1.7b_creator_clone:{mood}"
+                    return cached_wav, round(_probe_wav_duration(cached_wav), 3), f"qwen3_1.7b_creator_6emo:{mood}"
         except Exception:  # noqa: BLE001
             raw_tmp.unlink(missing_ok=True)
             cached_wav.unlink(missing_ok=True)
@@ -648,6 +713,7 @@ def synthesize_storyteller_narration(
     lead_in_sec: float = 0.30,
     voice: str = DEFAULT_SVARA_VOICE,
     delivery_description: Optional[str] = None,
+    scene_emotion: Optional[str] = None,
     model_repo: str = DEFAULT_SVARA_MODEL,
     cache_dir: Optional[Path] = None,
 ) -> tuple[bool, float, str]:
@@ -662,6 +728,7 @@ def synthesize_storyteller_narration(
         c_dir,
         voice=voice,
         delivery_description=delivery_description,
+        scene_emotion=scene_emotion,
         model_repo=model_repo,
     )
     if raw_speech_path is None or not raw_speech_path.exists() or raw_dur <= 0.05:

@@ -437,6 +437,7 @@ class TimelineClip(BaseModel):
     audio_pre_lap_sec: float = 0.0
     audio_tail_overlap_sec: float = 0.0
     color_grade_preset: Optional[str] = None
+    scene_emotion: Optional[str] = None
 
 
 class EditPlan(BaseModel):

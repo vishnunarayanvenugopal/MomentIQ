@@ -1,0 +1,56 @@
+{
+  "dawn_anticipation": {
+    "wav": "ref_01_dawn_anticipation.wav",
+    "dur_sec": 5.97,
+    "f0_hz": 136.4,
+    "snr_db": 39.7,
+    "rms_dbfs": -17.4,
+    "ref_text": "We don't know where to go after reaching. We only know we have to reach Vaira.",
+    "recommended_temp": 0.78
+  },
+  "open_road_euphoria": {
+    "wav": "ref_02_open_road_euphoria.wav",
+    "dur_sec": 4.92,
+    "f0_hz": 152.9,
+    "snr_db": 39.7,
+    "rms_dbfs": -16.8,
+    "ref_text": "Then, yeah, first we found a bus stop because nothing was planned.",
+    "recommended_temp": 0.82
+  },
+  "hushed_wonder_tension": {
+    "wav": "ref_03_hushed_wonder_tension.wav",
+    "dur_sec": 10.13,
+    "f0_hz": 109.6,
+    "snr_db": 39.6,
+    "rms_dbfs": -19.3,
+    "ref_text": "it's like color can switch it's very small but very effective.",
+    "recommended_temp": 0.74
+  },
+  "gritty_tired_honesty": {
+    "wav": "ref_04_gritty_tired_honesty.wav",
+    "dur_sec": 11.92,
+    "f0_hz": 129.7,
+    "snr_db": 41.5,
+    "rms_dbfs": -21.4,
+    "ref_text": "So after reaching Vainad we found a bus stop and we stopped our bike there Then we started calling some 10 people from google.",
+    "recommended_temp": 0.77
+  },
+  "warm_smiling_gratitude": {
+    "wav": "ref_05_warm_smiling_gratitude.wav",
+    "dur_sec": 5.22,
+    "f0_hz": 123.7,
+    "snr_db": 49.4,
+    "rms_dbfs": -17.6,
+    "ref_text": "yeah now coffee is ready.",
+    "recommended_temp": 0.81
+  },
+  "midnight_campfire_intimacy": {
+    "wav": "ref_06_midnight_campfire_intimacy.wav",
+    "dur_sec": 4.43,
+    "f0_hz": 131.5,
+    "snr_db": 42.3,
+    "rms_dbfs": -20.4,
+    "ref_text": "Backside, pull up, missed.",
+    "recommended_temp": 0.75
+  }
+}

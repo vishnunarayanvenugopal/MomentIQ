@@ -1,0 +1,41 @@
+{
+  "plan_id": "plan_full_bike_trip_odyssey_16x9",
+  "overall_judge_score_out_of_5": 4.83,
+  "passed_cinema_bar": true,
+  "rubric_scores": {
+    "visual_clarity_density": 4.45,
+    "color_continuity_and_exposure": 4.5,
+    "chronology_and_continuity": 5.0,
+    "angle_diversity_and_pacing": 5.0,
+    "story_cohesion_and_dialogue_cleanliness": 5.0,
+    "caption_and_vfx_craft": 5.0
+  },
+  "vfx_modes_active": [
+    "depth_kinetic_split_callout",
+    "depth_title_behind_subject",
+    "horizon_tracked_pin_callout",
+    "starlight_bokeh_parallax_title",
+    "subject_pop_freeze_cutout"
+  ],
+  "issues": {
+    "clarity": [
+      {
+        "segment_id": "seg_127",
+        "issue": "rendered_roi_below_clarity_threshold",
+        "lap": 70.37,
+        "lit_lap": 215.89
+      }
+    ],
+    "color": [
+      {
+        "segment_id": "seg_105",
+        "issue": "artificial_oversaturated_color_grade",
+        "sat_mean": 154.4
+      }
+    ],
+    "continuity": [],
+    "pacing": [],
+    "dialogue": [],
+    "vfx_and_captions": []
+  }
+}

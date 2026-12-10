@@ -169,7 +169,7 @@ def measure_loudness(audio_path: Path, target_lufs: float = -14.0) -> dict[str, 
         "-i",
         str(audio_path),
         "-af",
-        f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11:print_format=json",
+        f"loudnorm=I={target_lufs}:TP=-2.2:LRA=11:print_format=json",
         "-f",
         "null",
         "-",
@@ -337,6 +337,7 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
                         vox_out,
                         dur,
                         lead_in_sec=lead_in,
+                        scene_emotion=getattr(clip, "scene_emotion", None),
                         cache_dir=audio_dir / "_vo_cache",
                     )
                     if ok:
@@ -511,10 +512,11 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
             )
         else:
             ln_filter = (
-                f"loudnorm=I={plan.target_lufs}:TP=-1.5:LRA=11:"
+                f"loudnorm=I={plan.target_lufs}:TP=-2.2:LRA=11:"
                 f"measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:"
                 f"measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:"
-                f"offset={stats['target_offset']}:linear=true"
+                f"offset={stats['target_offset']}:linear=true,"
+                "alimiter=limit=0.78:level=false:asc=true"
             )
             subprocess.run(
                 [

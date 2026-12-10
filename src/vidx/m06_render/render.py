@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import json
 import shlex
+import shutil
 import subprocess
+import tempfile
 import textwrap
 import time
 from pathlib import Path
@@ -227,28 +229,25 @@ def export_otio_json(plan: EditPlan, output_path: Path) -> Path:
     return output_path
 
 
-def run_render_pipeline(
-    plan: EditPlan,
-    project_dir: Path,
+def _render_video_slice(
+    clips_slice: list,
+    cues_slice: list[tuple[CaptionCue, float, float]],
+    *,
+    w: int,
+    h: int,
+    fps: float,
+    vfx_cache_dir: Path,
+    cap_dir: Path,
+    out_mp4: Path,
+    filter_path: Path,
+    v_bitrate: str,
     master_audio_path: Optional[Path] = None,
-) -> RenderOutput:
-    """Compile EditPlan into a rendered MP4 (with motivated xfades + burned-in PNG captions) + .otio."""
-    t0 = time.perf_counter()
-    render_dir = project_dir / "06_render"
-    cap_dir = render_dir / f"{plan.plan_id}_captions"
-    render_dir.mkdir(parents=True, exist_ok=True)
-
-    out_mp4 = render_dir / f"{plan.plan_id}.mp4"
-    filter_path = render_dir / f"{plan.plan_id}_filter_graph.txt"
-    cmd_path = render_dir / f"{plan.plan_id}_render_command.sh"
-    otio_path = render_dir / f"{plan.plan_id}.otio"
-
-    w, h, fps = plan.width, plan.height, plan.fps
+) -> list[str]:
+    """Render a slice of `TimelineClip`s + time-local `(cue, local_start, local_end)` captions into `out_mp4`."""
     inputs: list[str] = []
     filter_lines: list[str] = []
 
-    vfx_cache_dir = render_dir / "_vfx_cache"
-    for i, clip in enumerate(plan.clips):
+    for i, clip in enumerate(clips_slice):
         raw_dur = max(0.2, clip.out_sec - clip.in_sec)
         spd = max(0.5, min(2.0, float(clip.speed or 1.0)))
         pts_expr = "PTS-STARTPTS" if abs(spd - 1.0) < 1e-3 else f"(PTS-STARTPTS)/{spd:.4f}"
@@ -271,7 +270,7 @@ def run_render_pipeline(
             if rendered_vfx is not None and rendered_vfx.exists():
                 eff_src = str(rendered_vfx)
                 eff_in = 0.0
-                eff_out = round(_probe_vfx_dur := float(probe_media(rendered_vfx).get("format", {}).get("duration", raw_dur) or raw_dur), 3)
+                eff_out = round(float(probe_media(rendered_vfx).get("format", {}).get("duration", raw_dur) or raw_dur), 3)
                 raw_dur = max(0.2, eff_out)
 
         inputs += ["-ss", f"{eff_in:.3f}", "-t", f"{raw_dur:.3f}", "-i", eff_src]
@@ -288,16 +287,15 @@ def run_render_pipeline(
             f"crop={w}:{h},setsar=1,fps={fps}{color_vfx},format=yuv420p,setpts={pts_expr}{smooth_slowmo},settb=1/15360[v{i}]"
         )
 
-    # Chain clips with motivated xfade transitions & exact cumulative offsets
-    if len(plan.clips) == 1:
+    if len(clips_slice) == 1:
         cur_label = "[v0]"
     else:
         cur_label = "[v0]"
-        spd0 = max(0.5, min(2.0, float(plan.clips[0].speed or 1.0)))
-        cum_dur = max(0.2, (plan.clips[0].out_sec - plan.clips[0].in_sec) / spd0)
-        for i in range(1, len(plan.clips)):
-            prev_clip = plan.clips[i - 1]
-            cur_clip = plan.clips[i]
+        spd0 = max(0.5, min(2.0, float(clips_slice[0].speed or 1.0)))
+        cum_dur = max(0.2, (clips_slice[0].out_sec - clips_slice[0].in_sec) / spd0)
+        for i in range(1, len(clips_slice)):
+            prev_clip = clips_slice[i - 1]
+            cur_clip = clips_slice[i]
             cur_spd = max(0.5, min(2.0, float(cur_clip.speed or 1.0)))
             cur_dur = max(0.2, (cur_clip.out_sec - cur_clip.in_sec) / cur_spd)
             out_label = f"[vx{i}]"
@@ -315,14 +313,14 @@ def run_render_pipeline(
                 cum_dur = cum_dur + cur_dur
             cur_label = out_label
 
-    # Burn in transparent PNG caption cues over exact [start_sec, end_sec] windows
-    next_input_idx = len(plan.clips)
-    for c_idx, cue in enumerate(plan.captions):
-        png_path = render_caption_overlay_png(cue, w, h, cap_dir / f"{cue.cue_id}.png")
+    next_input_idx = len(clips_slice)
+    for c_idx, (cue, loc_s, loc_e) in enumerate(cues_slice):
+        png_path = cap_dir / f"{cue.cue_id}.png"
+        render_caption_overlay_png(cue, w, h, png_path)
         inputs += ["-i", str(png_path)]
         out_lbl = f"[vcap{c_idx}]"
         filter_lines.append(
-            f"{cur_label}[{next_input_idx}:v]overlay=0:0:enable='between(t,{cue.start_sec:.3f},{cue.end_sec:.3f})',format=yuv420p{out_lbl}"
+            f"{cur_label}[{next_input_idx}:v]overlay=0:0:enable='between(t,{loc_s:.3f},{loc_e:.3f})',format=yuv420p{out_lbl}"
         )
         cur_label = out_lbl
         next_input_idx += 1
@@ -336,7 +334,6 @@ def run_render_pipeline(
     if has_master_audio:
         inputs += ["-i", str(master_audio_path)]
 
-    v_bitrate = "12000k" if max(w, h) >= 1920 else "6500k"
     last_err = ""
     used_cmd: list[str] = []
     for vcodec_args in (
@@ -363,7 +360,130 @@ def run_render_pipeline(
             break
         last_err = res.stderr[-500:]
     if not used_cmd:
-        raise RuntimeError(f"FFmpeg render failed for {plan.plan_id}: {last_err}")
+        raise RuntimeError(f"FFmpeg render failed for {out_mp4.name}: {last_err}")
+    return used_cmd
+
+
+def run_render_pipeline(
+    plan: EditPlan,
+    project_dir: Path,
+    master_audio_path: Optional[Path] = None,
+) -> RenderOutput:
+    """Compile EditPlan into a rendered MP4 (scaling cleanly from 5-clip reels to 160-clip 24m documentaries) + .otio."""
+    t0 = time.perf_counter()
+    render_dir = project_dir / "06_render"
+    cap_dir = render_dir / f"{plan.plan_id}_captions"
+    render_dir.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(cap_dir, ignore_errors=True)
+    cap_dir.mkdir(parents=True, exist_ok=True)
+
+    out_mp4 = render_dir / f"{plan.plan_id}.mp4"
+    filter_path = render_dir / f"{plan.plan_id}_filter_graph.txt"
+    cmd_path = render_dir / f"{plan.plan_id}_render_command.sh"
+    otio_path = render_dir / f"{plan.plan_id}.otio"
+
+    w, h, fps = plan.width, plan.height, plan.fps
+    vfx_cache_dir = render_dir / "_vfx_cache"
+    v_bitrate = "12500k" if max(w, h) >= 1920 else "6500k"
+
+    if len(plan.clips) <= 24:
+        local_cues = [(cue, cue.start_sec, cue.end_sec) for cue in plan.captions]
+        used_cmd = _render_video_slice(
+            plan.clips,
+            local_cues,
+            w=w,
+            h=h,
+            fps=fps,
+            vfx_cache_dir=vfx_cache_dir,
+            cap_dir=cap_dir,
+            out_mp4=out_mp4,
+            filter_path=filter_path,
+            v_bitrate=v_bitrate,
+            master_audio_path=master_audio_path,
+        )
+    else:
+        # Cut-aligned chunked VideoToolbox rendering for long-form 15-24m films (avoids >256 file-descriptor & O(N*M) overlay bottlenecks!)
+        chunk_ranges: list[tuple[int, int]] = []
+        c_start = 0
+        for idx_c in range(len(plan.clips)):
+            is_end = idx_c == len(plan.clips) - 1
+            prev_is_cut = plan.clips[idx_c].transition_out not in XFADE_MAP or plan.clips[idx_c].transition_dur_sec <= 0.0
+            if is_end or ((idx_c - c_start + 1) >= 14 and prev_is_cut):
+                chunk_ranges.append((c_start, idx_c + 1))
+                c_start = idx_c + 1
+
+        with tempfile.TemporaryDirectory(prefix="vidx_vchunks_") as tmp_chunks_str:
+            tmp_chunks = Path(tmp_chunks_str)
+            chunk_mp4s: list[Path] = []
+            t_cursor = 0.0
+            all_fg_sections: list[str] = []
+
+            for ch_i, (s_i, e_i) in enumerate(chunk_ranges):
+                sub_clips = plan.clips[s_i:e_i]
+                ch_dur = 0.0
+                for j, cl in enumerate(sub_clips):
+                    spd_j = max(0.5, min(2.0, float(cl.speed or 1.0)))
+                    d_j = max(0.2, (cl.out_sec - cl.in_sec) / spd_j)
+                    has_xf = (j < len(sub_clips) - 1) and (cl.transition_out in XFADE_MAP) and (cl.transition_dur_sec > 0.0)
+                    ch_dur += max(0.2, d_j - (cl.transition_dur_sec if has_xf else 0.0))
+
+                t_ch_start = t_cursor
+                t_ch_end = t_cursor + ch_dur
+                t_cursor = t_ch_end
+
+                ch_cues: list[tuple[CaptionCue, float, float]] = []
+                for cue in plan.captions:
+                    if cue.end_sec > t_ch_start + 0.01 and cue.start_sec < t_ch_end - 0.01:
+                        ch_cues.append(
+                            (
+                                cue,
+                                round(max(0.0, cue.start_sec - t_ch_start), 3),
+                                round(min(ch_dur, cue.end_sec - t_ch_start), 3),
+                            )
+                        )
+
+                ch_mp4 = tmp_chunks / f"chunk_{ch_i:03d}.mp4"
+                ch_fg = tmp_chunks / f"chunk_{ch_i:03d}_fg.txt"
+                _render_video_slice(
+                    sub_clips,
+                    ch_cues,
+                    w=w,
+                    h=h,
+                    fps=fps,
+                    vfx_cache_dir=vfx_cache_dir,
+                    cap_dir=cap_dir,
+                    out_mp4=ch_mp4,
+                    filter_path=ch_fg,
+                    v_bitrate=v_bitrate,
+                    master_audio_path=None,
+                )
+                all_fg_sections.append(f"# --- CHUNK {ch_i:03d} [{s_i}..{e_i}) t={t_ch_start:.2f}..{t_ch_end:.2f}s ---\n" + ch_fg.read_text(encoding="utf-8"))
+                chunk_mp4s.append(ch_mp4)
+
+            filter_path.write_text("\n".join(all_fg_sections), encoding="utf-8")
+            concat_txt = tmp_chunks / "video_chunks.txt"
+            concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in chunk_mp4s) + "\n", encoding="utf-8")
+
+            has_master_audio = master_audio_path is not None and master_audio_path.exists()
+            used_cmd = [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_txt),
+                *(["-i", str(master_audio_path), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest"] if has_master_audio else ["-map", "0:v:0", "-an"]),
+                "-c:v",
+                "copy",
+                "-movflags",
+                "+faststart",
+                str(out_mp4),
+            ]
+            res_mux = subprocess.run(used_cmd, capture_output=True, text=True)
+            if res_mux.returncode != 0:
+                raise RuntimeError(f"Chunked concat mux failed for {plan.plan_id}: {res_mux.stderr[-500:]}")
 
     cmd_path.write_text("#!/usr/bin/env bash\n" + " ".join(shlex.quote(c) for c in used_cmd) + "\n", encoding="utf-8")
     export_otio_json(plan, otio_path)

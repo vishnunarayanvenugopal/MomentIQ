@@ -254,9 +254,8 @@ def build_clip_color_grade_filter(
 
     if is_night:
         chain.append("hqdn3d=1.0:0.8:1.8:1.4")
-        # Tame heavy 2200K tungsten/amber fairy-light camera WB wash (keeps golden warmth without 200+ HSV chroma clipping!)
-        if m["sat_mean"] > 142.0 and m["lab_b"] > 20.0:
-            chain.append("colorbalance=rm=-0.055:bm=0.065,eq=saturation=0.72")
+        if m["lab_b"] > 11.0:
+            chain.append("colorbalance=rm=-0.060:bm=0.070")
     else:
         p02, p50, p98 = m["p02"], m["p50"], m["p98"]
 
@@ -287,6 +286,16 @@ def build_clip_color_grade_filter(
     if chosen_preset and chosen_preset in luts:
         lut_file = str(luts[chosen_preset].resolve()).replace("\\", "/").replace(":", "\\:")
         chain.append(f"lut3d=file='{lut_file}':interp=tetrahedral")
+
+    # Stage 3B: Post-LUT Natural Chroma Guard (prevents 2200K tungsten fairy lights & Vivid camera profiles from exceeding 135 HSV saturation)
+    eff_sat_est = m["sat_mean"] + (18.0 if (not is_night and m["p02"] >= 34.0 and m["p98"] >= 190.0) else 0.0)
+    if is_night and eff_sat_est > 110.0:
+        sat_mult = round(max(0.35, min(0.82, 87.0 / eff_sat_est)), 3)
+        chain.append(f"eq=saturation={sat_mult:.3f}")
+    elif not is_night and (eff_sat_est > 122.0 or (chosen_preset == "forest_reserve_emerald" and eff_sat_est > 96.0)):
+        target_day_sat = 96.0 if chosen_preset == "forest_reserve_emerald" else 104.0
+        sat_mult = round(max(0.48, min(0.86, target_day_sat / eff_sat_est)), 3)
+        chain.append(f"eq=saturation={sat_mult:.3f}")
 
     # Stage 4: Subtle optical micro-clarity ONLY (cas=0.12; zero neon saturation boost, zero sharpening halos)
     cas_strength = 0.10 if is_night else 0.12
