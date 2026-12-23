@@ -208,6 +208,110 @@ def _make_silence(out_wav: Path, dur: float) -> None:
     )
 
 
+def _build_dynamic_vault_music_bed(plan: EditPlan, total_dur: float, tmp: Path) -> Optional[Path]:
+    """Assemble a multi-movement studio soundtrack from `assets/music_vault/` + `off` diegetic tension pockets."""
+    if not any(getattr(c, "music_cue", None) for c in plan.clips):
+        return None
+
+    vault_dir = Path("assets/music_vault")
+    cat_p = vault_dir / "music_catalog.json"
+    catalog: dict[str, dict] = {}
+    if cat_p.exists():
+        try:
+            for tr in json.loads(cat_p.read_text(encoding="utf-8")).get("tracks", []):
+                catalog[tr["track_id"]] = tr
+        except Exception:  # noqa: BLE001
+            catalog = {}
+
+    movements: list[tuple[str, float]] = []
+    cur_cue = "infraction_never_alone_indie_folk"
+    cur_dur = 0.0
+    for i, clip in enumerate(plan.clips):
+        cue = getattr(clip, "music_cue", None)
+        if cue:
+            if cur_dur > 0.05 and cue != cur_cue:
+                movements.append((cur_cue, cur_dur))
+                cur_dur = 0.0
+            cur_cue = cue
+        has_xfade = i < len(plan.clips) - 1 and clip.transition_out.startswith("xfade_")
+        spd = max(0.5, min(2.0, float(clip.speed or 1.0)))
+        played = (clip.out_sec - clip.in_sec) / spd
+        dur = max(0.2, played - (clip.transition_dur_sec if has_xfade else 0.0))
+        cur_dur += dur
+    if cur_dur > 0.05:
+        movements.append((cur_cue, cur_dur))
+
+    seg_paths: list[Path] = []
+    for idx, (cue_raw, m_dur) in enumerate(movements):
+        seg_out = tmp / f"mus_mov_{idx:03d}.wav"
+        if cue_raw in {"off", "none", "silence", "diegetic_only"}:
+            _make_silence(seg_out, m_dur)
+            seg_paths.append(seg_out)
+            continue
+
+        use_swell = cue_raw.startswith("swell:")
+        tid = cue_raw.split(":", 1)[1] if use_swell else cue_raw
+        tr_meta = catalog.get(tid, {})
+        wav_p = Path(tr_meta.get("wav_path", str(vault_dir / f"{tid}.wav")))
+        if not wav_p.exists() and plan.music_track_path and Path(plan.music_track_path).exists():
+            wav_p = Path(plan.music_track_path)
+        if not wav_p.exists():
+            _make_silence(seg_out, m_dur)
+            seg_paths.append(seg_out)
+            continue
+
+        tr_dur = float(tr_meta.get("duration_sec", 140.0) or 140.0)
+        if use_swell:
+            entry = max(0.0, float(tr_meta.get("peak_swell_sec", 60.0)) - min(8.0, m_dur * 0.25))
+        else:
+            entry = float(tr_meta.get("best_entry_sec", 4.0) or 4.0)
+        if entry + 8.0 >= tr_dur:
+            entry = 0.0
+
+        fi = min(0.85, m_dur * 0.22)
+        fo = min(1.05, m_dur * 0.25)
+        fo_st = max(0.0, m_dur - fo)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-stream_loop",
+                "-1",
+                "-ss",
+                f"{entry:.3f}",
+                "-t",
+                f"{m_dur:.3f}",
+                "-i",
+                str(wav_p),
+                "-af",
+                f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+                f"afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_st:.3f}:d={fo:.3f}",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "-c:a",
+                "pcm_s16le",
+                str(seg_out),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        seg_paths.append(seg_out)
+
+    if not seg_paths:
+        return None
+    mlist = tmp / "mus_mov_concat.txt"
+    mlist.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_paths) + "\n", encoding="utf-8")
+    dyn_wav = tmp / "dynamic_vault_music.wav"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(mlist), "-t", f"{total_dur:.3f}", "-c:a", "pcm_s16le", str(dyn_wav)],
+        check=True,
+        capture_output=True,
+    )
+    return dyn_wav if dyn_wav.exists() else None
+
+
 def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
     """Build mastered 48kHz stereo WAV with Voice-Priority / Auto-VO + Sidechain Music Ducking + 2-Pass -14 LUFS."""
     t0 = time.perf_counter()
@@ -227,7 +331,10 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
         total_dur = 0.0
         re_synced_storyteller_cues: dict[str, list[CaptionCue]] = {}
 
+        active_music_cue = "default"
         for i, clip in enumerate(plan.clips):
+            if getattr(clip, "music_cue", None):
+                active_music_cue = str(clip.music_cue)
             seg_start = total_dur
             has_xfade = i < len(plan.clips) - 1 and clip.transition_out.startswith("xfade_")
             spd = max(0.5, min(2.0, float(clip.speed or 1.0)))
@@ -305,6 +412,7 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
                 cinematic_count += 1
                 if src_has_aud and clip.audio_mode != "muted":
                     raw_amb_slice = min(dur, max(0.2, clip.out_sec - clip.in_sec))
+                    amb_vol = "-6.5dB" if active_music_cue in {"off", "none", "silence", "diegetic_only"} else "-11dB"
                     subprocess.run(
                         [
                             "ffmpeg",
@@ -317,7 +425,7 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
                             clip.source_path,
                             "-vn",
                             "-af",
-                            f"highpass=f=120,lowpass=f=7200,volume=-11dB,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,apad=whole_dur={dur:.3f}",
+                            f"highpass=f=120,lowpass=f=7200,volume={amb_vol},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,apad=whole_dur={dur:.3f}",
                             "-t",
                             f"{dur:.3f}",
                             "-c:a",
@@ -388,9 +496,9 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
         subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(vox_list), "-c:a", "pcm_s16le", str(vox_full)], check=True, capture_output=True)
         subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(amb_list), "-c:a", "pcm_s16le", str(amb_full)], check=True, capture_output=True)
 
-        # Prepare background music bed (if configured or using default 108 BPM track)
-        music_src: Optional[Path] = None
-        if plan.music_track_path:
+        # Prepare background music bed (multi-movement studio vault score when `music_cue` is used, else single track)
+        music_src: Optional[Path] = _build_dynamic_vault_music_bed(plan, total_dur, tmp)
+        if music_src is None and plan.music_track_path:
             mp = Path(plan.music_track_path)
             music_src = mp if mp.exists() else ensure_default_music_track(DEFAULT_MUSIC_PATH, duration_sec=max(60.0, total_dur + 5.0), bpm=plan.music_bpm)
 

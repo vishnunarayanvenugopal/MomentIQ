@@ -38,6 +38,7 @@ DECLARATIVE_VFX_MODES = {
     "horizon_tracked_pin_callout",
     "starlight_bokeh_parallax_title",
     "subject_pop_freeze_cutout",
+    "location_dossier_hud_card",
 }
 
 
@@ -839,4 +840,116 @@ def ensure_rendered_vfx_clip(
             height=height,
             fps=fps,
         )
+    if visual_effect == "location_dossier_hud_card":
+        return render_location_dossier_hud_card_clip(
+            src,
+            out_mp4,
+            in_sec=in_sec,
+            duration_sec=dur,
+            place_title=str(vfx_params.get("title", "EDAKKAL & SULTAN BATHERY")),
+            elevation_weather=str(vfx_params.get("weather", "1,200 M | DEC 12C MIST")),
+            history_line=str(vfx_params.get("history", "6,000 BCE NEOLITHIC ROCK SHELTER")),
+            specialty_line=str(vfx_params.get("specialty", "MALABAR PEPPER & ROBUSTA COFFEE")),
+            width=width,
+            height=height,
+            fps=fps,
+        )
     return None
+
+
+def render_location_dossier_hud_card_clip(
+    source_video: Path,
+    out_video: Path,
+    *,
+    in_sec: float,
+    duration_sec: float,
+    place_title: str,
+    elevation_weather: str,
+    history_line: str,
+    specialty_line: str = "",
+    width: int = 1920,
+    height: int = 1080,
+    fps: float = 30.0,
+) -> Path:
+    """VFX #6: Frosted-glass Expedition Location Dossier HUD Card (Elevation, Dec Weather, Historic Event, Specialty)."""
+    is_vertical = height > width
+    t_font = _load_bold_title_font(int(round(height * (0.028 if is_vertical else 0.036))), condensed=True)
+    w_font = _load_clean_ui_font(int(round(height * (0.017 if is_vertical else 0.021))))
+    b_font = _load_clean_ui_font(int(round(height * (0.016 if is_vertical else 0.020))))
+
+    p_clean = _sanitize_vfx_text(place_title).upper()
+    w_clean = _sanitize_vfx_text(elevation_weather).upper()
+    h_clean = _sanitize_vfx_text(history_line)
+    s_clean = _sanitize_vfx_text(specialty_line)
+
+    with tempfile.TemporaryDirectory(prefix="vidx_dossier_vfx_") as tmpdir:
+        tmp = Path(tmpdir)
+        trimmed_mp4 = tmp / "trimmed.mp4"
+        silent_mp4 = tmp / "silent.mp4"
+        _trim_source_segment(source_video, trimmed_mp4, in_sec, duration_sec, width, height, fps)
+
+        cap = cv2.VideoCapture(str(trimmed_mp4))
+        total_frames = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or int(duration_sec * fps)))
+        enc = _open_bgr_video_pipe(silent_mp4, width, height, fps)
+
+        card_w = int(width * (0.84 if is_vertical else 0.42))
+        card_h = int(height * (0.165 if is_vertical else 0.215))
+        base_x = int(width * (0.06 if is_vertical else 0.045))
+        base_y = int(height * (0.11 if is_vertical else 0.10))
+
+        f_idx = 0
+        while True:
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                break
+            enter = min(1.0, f_idx / max(1.0, fps * 0.42))
+            exit_a = min(1.0, (total_frames - 1 - f_idx) / max(1.0, fps * 0.45))
+            alpha = float((1.0 - (1.0 - enter) ** 3) * exit_a)
+            slide_dx = int(round((1.0 - alpha) * -36))
+            cx = max(12, base_x + slide_dx)
+            cy = base_y
+
+            # Frosted-glass blur inside HUD rectangle
+            comp = frame.copy()
+            roi = comp[cy : min(height, cy + card_h), cx : min(width, cx + card_w)]
+            if roi.size > 0 and alpha > 0.02:
+                blurred_roi = cv2.GaussianBlur(roi, (25, 25), 0).astype(np.float32) * 0.42
+                comp[cy : min(height, cy + card_h), cx : min(width, cx + card_w)] = (
+                    blurred_roi * (0.82 * alpha) + roi.astype(np.float32) * (1.0 - 0.82 * alpha)
+                ).astype(np.uint8)
+
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(ov)
+            # Subtle border + warm gold expedition accent bar
+            draw.rounded_rectangle(
+                [cx, cy, cx + card_w, cy + card_h],
+                radius=12,
+                fill=(10, 14, 20, int(115 * alpha)),
+                outline=(255, 215, 110, int(130 * alpha)),
+                width=2,
+            )
+            draw.rounded_rectangle(
+                [cx, cy + 10, cx + 6, cy + card_h - 10],
+                radius=3,
+                fill=(255, 204, 72, int(245 * alpha)),
+            )
+
+            pad_x = cx + 22
+            draw.text((pad_x, cy + int(card_h * 0.10)), w_clean, font=w_font, fill=(255, 208, 84, int(245 * alpha)))
+            draw.text((pad_x, cy + int(card_h * 0.26)), p_clean, font=t_font, fill=(255, 250, 242, int(250 * alpha)))
+            draw.text((pad_x, cy + int(card_h * 0.57)), f"HISTORY: {h_clean}", font=b_font, fill=(220, 232, 245, int(238 * alpha)))
+            if s_clean:
+                draw.text((pad_x, cy + int(card_h * 0.76)), f"SPECIALTY: {s_clean}", font=b_font, fill=(178, 232, 198, int(238 * alpha)))
+
+            rgba = np.array(ov, dtype=np.float32)
+            a_ch = rgba[:, :, 3:4] / 255.0
+            out_f = (rgba[:, :, 2::-1] * a_ch + comp.astype(np.float32) * (1.0 - a_ch)).astype(np.uint8)
+            if enc.stdin is not None:
+                enc.stdin.write(out_f.tobytes())
+            f_idx += 1
+
+        cap.release()
+        if enc.stdin is not None:
+            enc.stdin.close()
+        enc.wait(timeout=90)
+        return _mux_audio_from_trimmed(silent_mp4, trimmed_mp4, out_video)

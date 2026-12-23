@@ -57,70 +57,69 @@ _CREATOR_REF_DIR = _REPO_ROOT / "assets" / "voice_refs" / "creator_dji_mic"
 
 # Verbatim Whisper-verified 6-Emotion Creator DJI Mic Mini Reference Bank (zero-spillover ICL conditioning):
 # tuple: (wav_filename, verbatim_ref_text, base_temp, target_max_wpm, eq_and_lufs_af)
-_CREATOR_MOOD_REFS: dict[str, tuple[str, str, float, float, str]] = {
+_CREATOR_MOOD_REFS: dict[str, tuple[str, Optional[str], float, float, str]] = {
     "dawn_anticipation": (
         "ref_01_dawn_anticipation.wav",
-        "We don't know where to go after reaching. We only know we have to reach Vaira.",
-        0.78,
-        136.0,
-        "highpass=f=78,equalizer=f=145:t=q:w=1.0:g=1.2,equalizer=f=2900:t=q:w=1.3:g=0.8,loudnorm=I=-15.4:TP=-1.5:LRA=9.0",
+        None,
+        0.87,
+        142.0,
+        "highpass=f=78,equalizer=f=145:t=q:w=1.0:g=1.1,equalizer=f=2900:t=q:w=1.3:g=0.8,loudnorm=I=-15.4:TP=-1.8:LRA=9.5",
     ),
     "open_road_euphoria": (
         "ref_02_open_road_euphoria.wav",
-        "Then, yeah, first we found a bus stop because nothing was planned.",
-        0.82,
-        139.0,
-        "highpass=f=80,equalizer=f=155:t=q:w=1.0:g=1.0,equalizer=f=3100:t=q:w=1.3:g=1.0,loudnorm=I=-15.2:TP=-1.5:LRA=9.5",
+        None,
+        0.92,
+        152.0,
+        "highpass=f=80,equalizer=f=155:t=q:w=1.0:g=0.9,equalizer=f=3100:t=q:w=1.3:g=1.0,loudnorm=I=-15.1:TP=-1.8:LRA=10.0",
     ),
     "hushed_wonder_tension": (
         "ref_03_hushed_wonder_tension.wav",
-        "it's like color can switch it's very small but very effective.",
-        0.74,
-        128.0,
-        "highpass=f=72,equalizer=f=128:t=q:w=0.9:g=1.8,equalizer=f=3900:t=q:w=1.6:g=-1.8,loudnorm=I=-16.6:TP=-1.5:LRA=8.5",
+        None,
+        0.84,
+        127.0,
+        "highpass=f=72,equalizer=f=128:t=q:w=0.9:g=1.7,equalizer=f=3900:t=q:w=1.6:g=-1.6,loudnorm=I=-16.5:TP=-1.8:LRA=8.5",
     ),
     "gritty_tired_honesty": (
         "ref_04_gritty_tired_honesty.wav",
-        "So after reaching Vainad we found a bus stop and we stopped our bike there Then we started calling some 10 people from google.",
-        0.77,
-        134.0,
-        "highpass=f=76,equalizer=f=138:t=q:w=0.95:g=1.5,equalizer=f=3600:t=q:w=1.5:g=-1.2,loudnorm=I=-15.8:TP=-1.5:LRA=9.0",
+        None,
+        0.86,
+        136.0,
+        "highpass=f=76,equalizer=f=138:t=q:w=0.95:g=1.4,equalizer=f=3600:t=q:w=1.5:g=-1.0,loudnorm=I=-15.8:TP=-1.8:LRA=9.0",
     ),
     "warm_smiling_gratitude": (
         "ref_05_warm_smiling_gratitude.wav",
-        "yeah now coffee is ready.",
-        0.81,
-        134.0,
-        "highpass=f=76,equalizer=f=142:t=q:w=1.0:g=1.4,equalizer=f=2650:t=q:w=1.3:g=0.7,loudnorm=I=-15.6:TP=-1.5:LRA=9.0",
+        None,
+        0.89,
+        138.0,
+        "highpass=f=76,equalizer=f=142:t=q:w=1.0:g=1.3,equalizer=f=2650:t=q:w=1.3:g=0.8,loudnorm=I=-15.5:TP=-1.8:LRA=9.5",
     ),
     "midnight_campfire_intimacy": (
         "ref_06_midnight_campfire_intimacy.wav",
-        "Backside, pull up, missed.",
-        0.75,
-        127.0,
-        "highpass=f=72,equalizer=f=125:t=q:w=0.9:g=1.9,equalizer=f=3800:t=q:w=1.6:g=-1.7,loudnorm=I=-16.5:TP=-1.5:LRA=8.5",
+        None,
+        0.85,
+        126.0,
+        "highpass=f=72,equalizer=f=125:t=q:w=0.9:g=1.8,equalizer=f=3800:t=q:w=1.6:g=-1.5,loudnorm=I=-16.4:TP=-1.8:LRA=8.5",
     ),
-    # Legacy aliases mapped cleanly onto the 6-emotion bank:
     "calm_reflective": (
         "ref_06_midnight_campfire_intimacy.wav",
-        "Backside, pull up, missed.",
-        0.76,
+        None,
+        0.85,
         131.0,
-        "highpass=f=75,equalizer=f=135:t=q:w=0.95:g=1.5,equalizer=f=3850:t=q:w=1.6:g=-1.5,loudnorm=I=-16.0:TP=-1.5:LRA=9.0",
+        "highpass=f=75,equalizer=f=135:t=q:w=0.95:g=1.5,equalizer=f=3850:t=q:w=1.6:g=-1.4,loudnorm=I=-16.0:TP=-1.8:LRA=9.0",
     ),
     "hushed_awe": (
         "ref_03_hushed_wonder_tension.wav",
-        "it's like color can switch it's very small but very effective.",
-        0.74,
-        128.0,
-        "highpass=f=72,equalizer=f=128:t=q:w=0.9:g=1.8,equalizer=f=3900:t=q:w=1.6:g=-1.8,loudnorm=I=-16.6:TP=-1.5:LRA=8.5",
+        None,
+        0.84,
+        127.0,
+        "highpass=f=72,equalizer=f=128:t=q:w=0.9:g=1.7,equalizer=f=3900:t=q:w=1.6:g=-1.6,loudnorm=I=-16.5:TP=-1.8:LRA=8.5",
     ),
     "warm_heartfelt": (
         "ref_05_warm_smiling_gratitude.wav",
-        "yeah now coffee is ready.",
-        0.81,
-        134.0,
-        "highpass=f=76,equalizer=f=142:t=q:w=1.0:g=1.4,equalizer=f=2650:t=q:w=1.3:g=0.7,loudnorm=I=-15.6:TP=-1.5:LRA=9.0",
+        None,
+        0.89,
+        138.0,
+        "highpass=f=76,equalizer=f=142:t=q:w=1.0:g=1.3,equalizer=f=2650:t=q:w=1.3:g=0.8,loudnorm=I=-15.5:TP=-1.8:LRA=9.5",
     ),
 }
 
@@ -506,8 +505,8 @@ def pre_synthesize_calm_narration(
     mood = infer_creator_mood(clean_text, explicit_emotion=scene_emotion)
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha1(f"{engine_pref}|v06_full_thought_6emo|{mood}|{voice}|{clean_text}".encode("utf-8")).hexdigest()[:12]
-    cached_wav = cache_dir / f"vo_v06_{digest}.wav"
+    digest = hashlib.sha1(f"{engine_pref}|v07_pure_vishnu_xvec|{mood}|{voice}|{clean_text}".encode("utf-8")).hexdigest()[:12]
+    cached_wav = cache_dir / f"vo_v07_{digest}.wav"
     if cached_wav.exists() and cached_wav.stat().st_size > 400:
         dur = _probe_wav_duration(cached_wav)
         if dur > 0.2:
@@ -548,10 +547,10 @@ def pre_synthesize_calm_narration(
                             ref_audio=str(ref_wav),
                             ref_text=ref_txt,
                             lang_code="english",
-                            temperature=max(0.62, base_temp + temp_offset),
-                            top_k=45,
-                            top_p=0.93,
-                            repetition_penalty=1.34,
+                            temperature=max(0.72, base_temp + temp_offset),
+                            top_k=50,
+                            top_p=0.98,
+                            repetition_penalty=1.08,
                             max_tokens=t_max_tokens,
                         )
                         if getattr(r, "audio", None) is not None

@@ -744,12 +744,13 @@ def _odyssey_beats_spec() -> list[dict[str, Any]]:
             "vo": "Up here on the roof of South India, even the afternoon sun feels crisp against your jacket.",
         },
         {
-            "file": "trip_20251222_104_front_pov_16x9.mp4",
-            "in_hint": 2.0,
+            "file": "trip_20251222_104_rear_selfie_16x9.mp4",
+            "in_hint": 1.5,
             "max_dur": 8.6,
-            "role": "front_pov",
+            "role": "rear_selfie",
             "grade": "morning_kodak_warmth",
             "emotion": "warm_smiling_gratitude",
+            "expected_subjects": ["sheep"],
             "vo": "Beside a clear highland stream, a flock of mountain sheep grazed unbothered along the stone embankment.",
             "in_reel": True,
         },
@@ -1483,8 +1484,11 @@ def compile_full_bike_trip_odyssey(
     project_dir: Path,
     *,
     format_preset: str = "youtube_vlog_16x9",
+    custom_beats_spec: Optional[list[dict[str, Any]]] = None,
+    custom_plan_id: Optional[str] = None,
+    custom_title: Optional[str] = None,
 ) -> EditPlan:
-    """Compile the Long-Form 5-Chapter South India Mountain Bike Trip Documentary (`16:9` or `9:16`)."""
+    """Compile the Long-Form 5-Chapter South India Mountain Bike Trip Documentary (`16:9`, `9:16`, or `3m` confirmation preview)."""
     is_reel = format_preset == "insta_reel_9x16"
     target_w, target_h = (1080, 1920) if is_reel else (1920, 1080)
 
@@ -1494,7 +1498,8 @@ def compile_full_bike_trip_odyssey(
     stream_by_path = {Path(s.flat_video_path).name: s for s in flat_manifest.flat_streams}
     asset_by_id = {a.asset_id: a for a in flat_manifest.parent_assets}
 
-    beats = [b for b in _odyssey_beats_spec() if (not is_reel or b.get("in_reel"))]
+    raw_spec = custom_beats_spec if custom_beats_spec is not None else _odyssey_beats_spec()
+    beats = [b for b in raw_spec if (not is_reel or b.get("in_reel"))]
 
     clips: list[TimelineClip] = []
     captions: list[CaptionCue] = []
@@ -1635,6 +1640,8 @@ def compile_full_bike_trip_odyssey(
                 vfx_params=vfx_params,
                 color_grade_preset=b.get("grade", "morning_kodak_warmth"),
                 scene_emotion=scene_emotion,
+                music_cue=b.get("music_cue"),
+                expected_visual_subjects=list(b.get("expected_subjects") or []),
             )
         )
 
@@ -1679,11 +1686,11 @@ def compile_full_bike_trip_odyssey(
     # Bar-aligned loopable music bed (audio.py loops seamlessly with `-stream_loop -1`)
     ensure_default_music_track(DEFAULT_MUSIC_PATH, duration_sec=180.0)
 
-    plan_id = "plan_full_bike_trip_reel_9x16" if is_reel else "plan_full_bike_trip_odyssey_16x9"
+    plan_id = custom_plan_id or ("plan_full_bike_trip_reel_9x16" if is_reel else "plan_full_bike_trip_odyssey_16x9")
     plan = EditPlan(
         plan_id=plan_id,
-        story_id="story_five_summit_odyssey_v06_longform",
-        title="Five Summits Unplanned: Bengaluru to Wayanad, Ooty, Kinnakorai, Kodaikanal & Poondi",
+        story_id="story_five_summit_odyssey_v07",
+        title=custom_title or "Five Summits Unplanned: Bengaluru to Wayanad, Ooty, Kinnakorai, Kodaikanal & Poondi",
         project=project_dir.name,
         format_preset=format_preset,  # type: ignore[arg-type]
         width=target_w,
@@ -1709,3 +1716,348 @@ def compile_full_bike_trip_odyssey(
     plan_dir.mkdir(parents=True, exist_ok=True)
     (plan_dir / f"{plan_id}.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
     return plan
+
+
+def _three_minute_preview_beats_spec() -> list[dict[str, Any]]:
+    """29-beat (~3m 04s) Dynamic-Rhythm 5-Summit Proof-of-Concept Master Preview:
+    - 100% Upright 16:9 verified frames + Qwen3-VL-4B subject grounding (including grazing Nilgiri sheep in `104_rear_selfie`!)
+    - 5 Distinct Licensed Studio Music Movements + 2 Raw No-Music Diegetic Tension Pockets (zero repetitive loop!)
+    - 100% Pure Single-Speaker Vishnu Voice (`v07_pure_vishnu_xvec`) + Fast Beat Montages + Uninterrupted Live Conversations
+    - Verified Geo-Historical, Weather & Specialty Location Dossier HUD Cards across the 5 Summits
+    """
+    return [
+        # --- COLD-OPEN HOOK (0:00 - 0:12): High-stakes flash cuts on atmospheric tension drone ---
+        {
+            "chapter": "COLD OPEN | 5 SUMMITS UNPLANNED",
+            "file": "flowstate_042_16x9.mp4",
+            "in_hint": 15.2,
+            "max_dur": 2.6,
+            "role": "front_pov",
+            "grade": "forest_reserve_emerald",
+            "music_cue": "infraction_distant_cinematic_drone",
+            "expected_subjects": ["elephant"],
+        },
+        {
+            "file": "trip_20251223_129_sub02_rear_selfie_16x9.mp4",
+            "in_hint": 0.8,
+            "max_dur": 4.8,
+            "role": "rear_selfie",
+            "grade": "twilight_astro_indigo",
+            "dialogue": "Ride carefully down this stretch — wild elephants cross this road at night!",
+        },
+        {
+            "file": "trip_20251226_216_sub00_rear_selfie_16x9.mp4",
+            "in_hint": 1.2,
+            "max_dur": 4.8,
+            "role": "rear_selfie",
+            "grade": "morning_kodak_warmth",
+            "dialogue": "Why are you craving chicken curry right now? Anything hot on a plate is fine!",
+            "transition_out": "xfade_fade",
+            "transition_dur": 0.35,
+        },
+        # --- MOVEMENT 1: BENGALURU DAWN LAUNCH & FAST BEAT-CUT HIGHWAY MONTAGE (Indie Folk) ---
+        {
+            "file": "flowstate_019_16x9.mp4",
+            "in_hint": 0.0,
+            "max_dur": 6.4,
+            "role": "front_pov",
+            "grade": "dawn_highway_gold",
+            "emotion": "dawn_anticipation",
+            "music_cue": "infraction_never_alone_indie_folk",
+            "vfx": "depth_kinetic_split_callout",
+            "vfx_params": {"headline": "6:57 AM", "eyebrow": "BENGALURU | 5 SUMMITS · ZERO BOOKINGS"},
+            "vo": "Six fifty-seven out of Bengaluru... five mountain summits ahead, one tent strapped behind us, and zero hotel bookings.",
+        },
+        {
+            "file": "flowstate_022_16x9.mp4",
+            "in_hint": 6.0,
+            "max_dur": 2.0,
+            "role": "front_pov",
+            "grade": "dawn_highway_gold",
+        },
+        {
+            "file": "flowstate_023_16x9.mp4",
+            "in_hint": 5.0,
+            "max_dur": 2.1,
+            "role": "front_pov",
+            "grade": "dawn_highway_gold",
+        },
+        {
+            "file": "flowstate_024_16x9.mp4",
+            "in_hint": 2.0,
+            "max_dur": 2.1,
+            "role": "front_pov",
+            "grade": "dawn_highway_gold",
+        },
+        # --- DIEGETIC TENSION POCKET: BANDIPUR 1931 ROYAL RESERVE (MUSIC CUTS OUT COMPLETELY!) ---
+        {
+            "file": "trip_20251221_040_sub00_front_pov_16x9.mp4",
+            "in_hint": 2.0,
+            "max_dur": 7.0,
+            "role": "front_pov",
+            "grade": "forest_reserve_emerald",
+            "emotion": "hushed_wonder_tension",
+            "music_cue": "off",
+            "vfx": "location_dossier_hud_card",
+            "vfx_params": {
+                "title": "BANDIPUR TIGER RESERVE",
+                "weather": "950 M | DEC 21C DRY CANOPY",
+                "history": "1931 MYSORE ROYAL PRESERVE & UNESCO BIOSPHERE",
+                "specialty": "ASIA'S LARGEST WILD ELEPHANT CORRIDOR",
+            },
+            "vo": "Entering Bandipur's nineteen thirty-one wildlife sanctuary, everything went dead quiet... because this road cuts through Asia's largest elephant corridor.",
+        },
+        {
+            "file": "flowstate_042_16x9.mp4",
+            "in_hint": 14.0,
+            "max_dur": 7.6,
+            "role": "front_pov",
+            "grade": "forest_reserve_emerald",
+            "emotion": "hushed_wonder_tension",
+            "expected_subjects": ["elephant"],
+            "vfx": "horizon_tracked_pin_callout",
+            "vfx_params": {"label": "WILD TUSKER", "sublabel": "10 FT FROM FRONT WHEEL", "anchor_xy": [0.58, 0.45]},
+            "vo": "Barely ten feet from our front tyre... a wild tusker stepped calmly out of the bamboo.",
+        },
+        # --- MOVEMENT 2: WAYANAD 6,000 BCE EDAKKAL CLIFF, CHATGPT SCRAMBLE & CHECHI'S KITCHEN (Acoustic Folk) ---
+        {
+            "file": "trip_20251222_071_sub01_chatgpt_flowstate_16x9.mp4",
+            "in_hint": 1.2,
+            "max_dur": 8.0,
+            "role": "front_pov",
+            "grade": "morning_kodak_warmth",
+            "music_cue": "infraction_the_farmer_acoustic_folk",
+            "dialogue": "So we started checking on ChatGPT where legal tent camping was possible without going deep into tiger forest!",
+        },
+        {
+            "file": "flowstate_055_16x9.mp4",
+            "in_hint": 24.0,
+            "max_dur": 8.6,
+            "role": "front_pov",
+            "grade": "morning_kodak_warmth",
+            "emotion": "warm_smiling_gratitude",
+            "vfx": "location_dossier_hud_card",
+            "vfx_params": {
+                "title": "EDAKKAL & SULTAN BATHERY",
+                "weather": "1,200 M | DEC 12C NIGHT MIST",
+                "history": "6,000 BCE STONE AGE PETROGLYPHS & TIPU'S BATTERY",
+                "specialty": "MALABAR PEPPER & ROBUSTA COFFEE ESTATES",
+            },
+            "vo": "Past Sultan Bathery, right below Edakkal's eight-thousand-year-old Stone Age rock carvings, a five-hundred-rupee clifftop camp saved our night.",
+        },
+        {
+            "file": "flowstate_057_16x9.mp4",
+            "in_hint": 42.5,
+            "max_dur": 5.6,
+            "role": "front_pov",
+            "grade": "morning_kodak_warmth",
+            "vfx": "depth_title_behind_subject",
+            "vfx_params": {"title": "WAYANAD", "subtitle": "SUMMIT 01 | 1,200M CLIFFTOP CAMP"},
+            "dialogue": "This corner, not that one — this spot is flat and will be cozy!",
+            "transition_out": "xfade_fade",
+            "transition_dur": 0.36,
+        },
+        {
+            "file": "fs_a_38e3b773e8_rear_selfie_s00_16x9.mp4",
+            "in_hint": 4.8,
+            "max_dur": 6.8,
+            "role": "rear_selfie",
+            "grade": "twilight_astro_indigo",
+            "emotion": "midnight_campfire_intimacy",
+            "vfx": "starlight_bokeh_parallax_title",
+            "vfx_params": {"title": "SEA OF STARS", "eyebrow": "10C NIGHT | 900M ABOVE KALPETTA"},
+            "vo": "Ten degrees outside our tent... while Kalpetta valley glittered nine hundred metres below.",
+            "transition_out": "xfade_fade",
+            "transition_dur": 0.38,
+        },
+        {
+            "file": "fs_a_40f9b836b9_front_pov_s00_16x9.mp4",
+            "in_hint": 34.5,
+            "max_dur": 5.8,
+            "role": "front_pov",
+            "grade": "morning_kodak_warmth",
+            "dialogue": "We need more water — this is three Maggi, not one Maggi!",
+        },
+        {
+            "file": "fs_a_76f3212e12_front_pov_s00_16x9.mp4",
+            "in_hint": 6.0,
+            "max_dur": 7.8,
+            "role": "front_pov",
+            "grade": "morning_kodak_warmth",
+            "emotion": "warm_smiling_gratitude",
+            "vfx": "subject_pop_freeze_cutout",
+            "vfx_params": {"title": "CHECHI'S KITCHEN", "subtitle": "HOMELY MALABAR PAROTTA", "freeze_at_frac": 0.28, "hold_sec": 1.15},
+            "vo": "Hot Kerala parotta at Chechi's roadside kitchen fueled our big climb into the Nilgiris.",
+        },
+        # --- MOVEMENT 3: OOTY 2,240M HAIRPINS, GRAZING MOUNTAIN SHEEP & KINNAKORAI 5C CHAI (Landforms Documentary) ---
+        {
+            "file": "trip_20251222_095_sub00_front_pov_16x9.mp4",
+            "in_hint": 2.0,
+            "max_dur": 2.0,
+            "role": "front_pov",
+            "grade": "forest_reserve_emerald",
+            "music_cue": "infraction_landforms_documentary",
+        },
+        {
+            "file": "trip_20251222_096_sub00_front_pov_16x9.mp4",
+            "in_hint": 2.0,
+            "max_dur": 2.1,
+            "role": "front_pov",
+            "grade": "forest_reserve_emerald",
+        },
+        {
+            "file": "trip_20251222_097_front_pov_16x9.mp4",
+            "in_hint": 2.0,
+            "max_dur": 7.4,
+            "role": "front_pov",
+            "grade": "forest_reserve_emerald",
+            "emotion": "open_road_euphoria",
+            "vfx": "depth_kinetic_split_callout",
+            "vfx_params": {"headline": "2,240 M", "eyebrow": "SUMMIT 02 | OOTY & TODA HIGHLANDS"},
+            "vo": "Thirty-six hairpins launched us two thousand two hundred metres up into Ooty's ancestral Toda hills and winter tea terraces!",
+        },
+        {
+            "file": "trip_20251222_104_rear_selfie_16x9.mp4",
+            "in_hint": 1.0,
+            "max_dur": 8.0,
+            "role": "rear_selfie",
+            "grade": "morning_kodak_warmth",
+            "emotion": "warm_smiling_gratitude",
+            "expected_subjects": ["sheep"],
+            "vo": "Look right along that highland stream embankment... an entire flock of mountain sheep grazing peacefully in the crisp Nilgiri sun.",
+        },
+        {
+            "file": "trip_20251223_121_rear_selfie_16x9.mp4",
+            "in_hint": 2.0,
+            "max_dur": 8.6,
+            "role": "rear_selfie",
+            "grade": "forest_reserve_emerald",
+            "emotion": "open_road_euphoria",
+            "vfx": "location_dossier_hud_card",
+            "vfx_params": {
+                "title": "KINNAKORAI | SUMMIT 03",
+                "weather": "2,050 M | DEC 5C FROST MORNINGS",
+                "history": "BADAGA END-OF-ROAD KUNDAH BORDER HAMLET",
+                "specialty": "SLOW-GROWN HIGH-ALTITUDE ORTHODOX CHAI",
+            },
+            "vo": "Then we reached Kinnakorai — the literal end of the motorable road in Kundah, where five-degree frost concentrates pure Nilgiri tea aroma.",
+        },
+        {
+            "file": "trip_20251223_124_sub00_rear_selfie_16x9.mp4",
+            "in_hint": 1.2,
+            "max_dur": 6.4,
+            "role": "rear_selfie",
+            "grade": "morning_kodak_warmth",
+            "dialogue": "If you want, come straight to our house — you are always welcome home!",
+        },
+        {
+            "file": "trip_20251223_124_sub01_rear_selfie_16x9.mp4",
+            "in_hint": 1.2,
+            "max_dur": 7.2,
+            "role": "rear_selfie",
+            "grade": "morning_kodak_warmth",
+            "dialogue": "Your name is Vishnu — next time you ride here, we will share tea and fresh homemade chai powder!",
+        },
+        # --- MOVEMENT 4: PALANI 400M WIND GAP -> KODAIKANAL 1906 PINE CATHEDRAL & CAMPFIRE (Scott Buckley Undertow) ---
+        {
+            "file": "trip_20251224_143_sub00_front_pov_16x9.mp4",
+            "in_hint": 2.0,
+            "max_dur": 7.2,
+            "role": "front_pov",
+            "grade": "morning_kodak_warmth",
+            "emotion": "open_road_euphoria",
+            "music_cue": "scott_buckley_undertow",
+            "expected_subjects": ["wind turbines"],
+            "vo": "Dropping into Palani's thirty-degree wind-funnel plains, giant turbines spun across the horizon before our climb to Kodaikanal.",
+        },
+        {
+            "file": "trip_20251225_172_front_pov_16x9.mp4",
+            "in_hint": 2.0,
+            "max_dur": 8.6,
+            "role": "front_pov",
+            "grade": "forest_reserve_emerald",
+            "emotion": "hushed_wonder_tension",
+            "vfx": "depth_title_behind_subject",
+            "vfx_params": {"title": "KODAIKANAL", "subtitle": "SUMMIT 04 | 1906 H.D. BRYANT PINE FOREST"},
+            "vo": "Two thousand one hundred metres up, Christmas sunlight poured through Kodaikanal's tall pine forest, planted in nineteen oh six by H. D. Bryant.",
+            "transition_out": "xfade_fade",
+            "transition_dur": 0.38,
+        },
+        {
+            "file": "trip_20251225_192_rear_selfie_16x9.mp4",
+            "in_hint": 1.5,
+            "max_dur": 6.8,
+            "role": "rear_selfie",
+            "grade": "twilight_astro_indigo",
+            "emotion": "midnight_campfire_intimacy",
+            "vfx": "starlight_bokeh_parallax_title",
+            "vfx_params": {"title": "HIGHLAND CAMP", "eyebrow": "7C NIGHT | KODAIKANAL RIVER VALLEY"},
+            "vo": "Turned back from wild forest zones at dusk, we pitched under warm fairy lights in a seven-degree mountain camp.",
+        },
+        {
+            "file": "trip_20251225_204_sub01_rear_selfie_16x9.mp4",
+            "in_hint": 4.2,
+            "max_dur": 7.0,
+            "role": "rear_selfie",
+            "grade": "twilight_astro_indigo",
+            "expected_subjects": ["people"],
+            "dialogue": "It's a synthetic composite material — lightweight, and five times stronger than steel!",
+            "transition_out": "xfade_fade",
+            "transition_dur": 0.40,
+        },
+        # --- MOVEMENT 5: POONDI 2,000M HILL-GARLIC TERRACED FRONTIER FINALE (Scott Buckley Distant Sun Peak Swell) ---
+        {
+            "file": "trip_20251226_212_vista_16x9.mp4",
+            "in_hint": 0.0,
+            "max_dur": 6.6,
+            "role": "front_pov",
+            "grade": "morning_kodak_warmth",
+            "emotion": "warm_smiling_gratitude",
+            "music_cue": "swell:scott_buckley_the_distant_sun",
+            "vfx": "horizon_tracked_pin_callout",
+            "vfx_params": {"label": "POONDI HAMLET", "sublabel": "SUMMIT 05 | MOUNTAIN PUPPY WELCOME", "anchor_xy": [0.63, 0.62]},
+            "vo": "Pushing past Mannavanur into Poondi hamlet, a playful mountain puppy trotted out through the mist to welcome us.",
+        },
+        {
+            "file": "trip_20251228_219_vista_16x9.mp4",
+            "in_hint": 0.0,
+            "max_dur": 7.8,
+            "role": "front_pov",
+            "grade": "morning_kodak_warmth",
+            "emotion": "open_road_euphoria",
+            "vfx": "location_dossier_hud_card",
+            "vfx_params": {
+                "title": "POONDI TERRACED VALLEY",
+                "weather": "2,000 M | DEC 8C BLUE-SKY WINTER",
+                "history": "UPPER PALANI HILLS AGRARIAN FRONTIER",
+                "specialty": "MEDICINAL HILL GARLIC & TERRACED CARROTS",
+            },
+            "vo": "When the clouds parted, Poondi's two-thousand-metre amphitheatre of medicinal hill-garlic and carrot terraces glowed under clear December skies.",
+        },
+        {
+            "file": "trip_20251228_220_vista_16x9.mp4",
+            "in_hint": 0.0,
+            "max_dur": 7.8,
+            "role": "front_pov",
+            "grade": "dawn_highway_gold",
+            "emotion": "warm_smiling_gratitude",
+            "vfx": "depth_kinetic_split_callout",
+            "vfx_params": {"headline": "5 SUMMITS", "eyebrow": "WAYANAD · OOTY · KINNAKORAI · KODAI · POONDI"},
+            "vo": "Wayanad, Ooty, Kinnakorai, Kodaikanal, and Poondi... five summits, zero plans, and one ride etched in us forever.",
+        },
+    ]
+
+
+def compile_three_minute_confirmation_preview(
+    flat_manifest: FlatManifest,
+    project_dir: Path,
+) -> EditPlan:
+    """Compile the ~3-minute 16:9 dynamic-rhythm confirmation master for rapid creator review."""
+    return compile_full_bike_trip_odyssey(
+        flat_manifest,
+        project_dir,
+        format_preset="youtube_vlog_16x9",
+        custom_beats_spec=_three_minute_preview_beats_spec(),
+        custom_plan_id="plan_full_bike_trip_preview_3m_16x9",
+        custom_title="Five Summits Unplanned (3-Minute Confirmation Master Preview)",
+    )
