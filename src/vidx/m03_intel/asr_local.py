@@ -177,14 +177,36 @@ def _ascii_letter_ratio(phrases: list[TranscriptPhrase]) -> float:
     return sum(1 for ch in alphas if ch.isascii()) / float(len(alphas))
 
 
+DEFAULT_ASR_MODEL_REPO = "mlx-community/whisper-large-v3-turbo"  # cached locally; best Manglish/Malayalam accuracy
+FALLBACK_ASR_MODEL_REPO = "mlx-community/whisper-small-mlx"
+
+
+def _transcribe_with_model_fallback(mlx_whisper: Any, wav_path: Path, model_repo: str, **kwargs: Any) -> tuple[dict, str]:
+    """Run `mlx_whisper.transcribe`; if the requested model cannot load/run, retry once with the small fallback model.
+
+    Returns `(result, model_repo_actually_used)` so later passes (translate / forced-English) reuse the working model.
+    """
+    try:
+        return mlx_whisper.transcribe(str(wav_path), path_or_hf_repo=model_repo, **kwargs), model_repo
+    except Exception:  # noqa: BLE001 - model missing / OOM / incompatible weights -> degrade, never fail the clip
+        if model_repo == FALLBACK_ASR_MODEL_REPO:
+            raise
+        gc.collect()
+        return (
+            mlx_whisper.transcribe(str(wav_path), path_or_hf_repo=FALLBACK_ASR_MODEL_REPO, **kwargs),
+            FALLBACK_ASR_MODEL_REPO,
+        )
+
+
 def transcribe_clip_conversations(
     media_path: Path,
     *,
     start_sec: float = 0.0,
     duration_sec: Optional[float] = None,
-    model_repo: str = "mlx-community/whisper-small-mlx",
+    model_repo: str = DEFAULT_ASR_MODEL_REPO,
 ) -> list[TranscriptPhrase]:
-    """Extract 16kHz mono WAV slice and run `mlx_whisper` with automatic bilingual English fallback."""
+    """Extract 16kHz mono WAV slice and run `mlx_whisper` (default large-v3-turbo, falls back to whisper-small-mlx)
+    with automatic bilingual English fallback."""
     if not media_path.exists():
         return []
 
@@ -233,11 +255,8 @@ def transcribe_clip_conversations(
         try:
             import mlx_whisper  # type: ignore[import-not-found]
 
-            result = mlx_whisper.transcribe(
-                str(wav_path),
-                path_or_hf_repo=model_repo,
-                word_timestamps=False,
-                condition_on_previous_text=False,
+            result, model_repo = _transcribe_with_model_fallback(
+                mlx_whisper, wav_path, model_repo, word_timestamps=False, condition_on_previous_text=False
             )
             phrases = _segments_to_phrases(result.get("segments", []) or [], start_sec=start_sec)
 

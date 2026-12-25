@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import cv2
 import numpy as np
@@ -32,6 +32,12 @@ from vidx.core.schemas import (
     ReframeKeyframe,
     ReframeRecipe,
     SourceAsset,
+)
+from vidx.m01_reframe.imu_gyro import (
+    DEFAULT_STEP_SEC,
+    clamp_roll_deg,
+    has_imu,
+    write_gyro_roll_sendcmd,
 )
 from vidx.m01_reframe.stabilize import measure_stream_shake_jerk, stabilize_flat_stream_inplace
 from vidx.m01_reframe.vlm_selector import refine_selection_with_gemini_flash
@@ -159,14 +165,41 @@ def score_frame_bgr(
     }
 
 
+# Canonical Insta360 dual-lens order (v0.9.0): `.insv` stream 1 is the LEFT half and stream 0 the RIGHT half so that
+# yaw=0 on a dual-stream `.insv` looks at the same hemisphere as yaw=0 on the single-stream `.lrv` proxy
+# (verified 101/101 local pairs, NCC 0.96-0.99; the old `[0:v:0][0:v:1]` order was inverted by 180 deg).
+INSV_CANONICAL_HSTACK = "[0:v:1][0:v:0]hstack[in360]"
+VIDEOTOOLBOX_HWACCEL_ARGS = ["-hwaccel", "videotoolbox"]
+V360_LEVEL_INSTANCE = "v360@lvl"
+
+
 def _v360_input_prefix(projection: ProjectionType, ih_fov: float, iv_fov: float) -> tuple[str, str]:
     """Return (pre_filter, v360_in_args) for a given 360 projection type."""
     if projection == ProjectionType.DFISHEYE_DUAL_STREAM:
-        return "[0:v:0][0:v:1]hstack[in360];[in360]", f"input=dfisheye:ih_fov={ih_fov}:iv_fov={iv_fov}"
+        return f"{INSV_CANONICAL_HSTACK};[in360]", f"input=dfisheye:ih_fov={ih_fov}:iv_fov={iv_fov}"
     if projection == ProjectionType.DFISHEYE_SINGLE_STREAM:
         return "[0:v:0]", f"input=dfisheye:ih_fov={ih_fov}:iv_fov={iv_fov}"
     # Equirectangular 360
     return "[0:v:0]", "input=e"
+
+
+def _run_ffmpeg_hwaccel_fallback(
+    build_cmd: Callable[[list[str]], list[str]],
+    *,
+    use_hwaccel: bool = True,
+) -> subprocess.CompletedProcess:
+    """Run FFmpeg with `-hwaccel videotoolbox` placed before `-i`; on non-zero exit retry once with software decode.
+
+    `build_cmd(hw_args)` must splice `hw_args` before the `-i` input and return the full command.
+    """
+    attempts = [VIDEOTOOLBOX_HWACCEL_ARGS, []] if use_hwaccel else [[]]
+    res = None
+    for hw_args in attempts:
+        res = subprocess.run(build_cmd(list(hw_args)), capture_output=True, text=True)
+        if res.returncode == 0:
+            return res
+    assert res is not None
+    return res
 
 
 def probe_compass_window(
@@ -187,8 +220,6 @@ def probe_compass_window(
         tmp = Path(tmpdir)
         split_labels = "".join(f"[s{i}]" for i in range(n))
         filter_parts = [f"{pre_filter}split={n}{split_labels}"]
-        cmd = ["ffmpeg", "-y", "-ss", f"{time_sec:.3f}", "-i", str(video_path)]
-
         out_paths: list[Path] = []
         for i, d in enumerate(directions):
             yaw = float(d["yaw"])
@@ -199,11 +230,13 @@ def probe_compass_window(
             )
             out_paths.append(tmp / f"dir_{i}.jpg")
 
-        cmd += ["-filter_complex", ";".join(filter_parts)]
+        tail_args = ["-filter_complex", ";".join(filter_parts)]
         for i, out_p in enumerate(out_paths):
-            cmd += ["-map", f"[v{i}]", "-frames:v", "1", "-q:v", "4", str(out_p)]
+            tail_args += ["-map", f"[v{i}]", "-frames:v", "1", "-q:v", "4", str(out_p)]
 
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = _run_ffmpeg_hwaccel_fallback(
+            lambda hw: ["ffmpeg", "-y", *hw, "-ss", f"{time_sec:.3f}", "-i", str(video_path), *tail_args]
+        )
         if res.returncode != 0:
             raise RuntimeError(f"FFmpeg compass probe failed at t={time_sec}s: {res.stderr[-400:]}")
 
@@ -339,6 +372,122 @@ def _merge_selected_windows(
     return by_dir
 
 
+def _ff_escape_path(path: Path | str) -> str:
+    """Quote a filesystem path as a single filter-option value.
+
+    Inside FFmpeg's single quotes only `\\`, `:` (option separator) and `'` itself need handling; commas, spaces and
+    brackets are protected by the quotes.
+    """
+    out = str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "'\\''")
+    return f"'{out}'"
+
+
+def _probe_video_stream_count(media_path: Path) -> int:
+    res = subprocess.run(
+        ["ffprobe", "-v", "quiet", "-select_streams", "v", "-show_entries", "stream=index", "-of", "csv=p=0", str(media_path)],
+        capture_output=True,
+        text=True,
+    )
+    return len([ln for ln in res.stdout.splitlines() if ln.strip()])
+
+
+def _detect_projection_from_streams(media_path: Path) -> ProjectionType:
+    """Dual-stream `.insv` (2 HEVC lens streams) vs single-stream side-by-side `.lrv` proxy."""
+    return ProjectionType.DFISHEYE_DUAL_STREAM if _probe_video_stream_count(media_path) >= 2 else ProjectionType.DFISHEYE_SINGLE_STREAM
+
+
+def estimate_horizon_roll_series(
+    source_path: Path,
+    duration_sec: float,
+    step_sec: float = DEFAULT_STEP_SEC,
+    *,
+    projection: Optional[ProjectionType] = None,
+    ih_fov: float = 193.0,
+    iv_fov: float = 193.0,
+    start_sec: float = 0.0,
+    max_samples: int = 24,
+    max_abs_deg: float = 20.0,
+) -> list[tuple[float, float]]:
+    """IMU-less fallback (e.g. clip `#070`): sample the yaw=0 flat view and run `estimate_horizon_roll_deg` on each frame.
+
+    Returns `[(t, tilt_deg), ...]` on a `step_sec` grid (linearly interpolated, median-smoothed) in the SAME sign
+    convention as `imu_gyro.compute_roll_series` (a positive value means the same direction of camera tilt).
+    """
+    duration_sec = max(0.5, float(duration_sec or 0.0))
+    projection = projection or _detect_projection_from_streams(source_path)
+    pre_filter, v360_in = _v360_input_prefix(projection, ih_fov, iv_fov)
+    interval = max(step_sec, duration_sec / max(1, max_samples))
+    with tempfile.TemporaryDirectory(prefix="vidx_horizon_") as tmpdir:
+        pattern = Path(tmpdir) / "h_%04d.jpg"
+        fg = (
+            f"{pre_filter}v360={v360_in}:output=flat:h_fov=82:yaw=0:pitch=0:w=640:h=360,"
+            f"fps=1/{interval:.4f}[o]"
+        )
+        res = _run_ffmpeg_hwaccel_fallback(
+            lambda hw: [
+                "ffmpeg", "-y", *hw, "-ss", f"{start_sec:.3f}", "-t", f"{duration_sec:.3f}", "-i", str(source_path),
+                "-filter_complex", fg, "-map", "[o]", "-q:v", "4", str(pattern),
+            ]
+        )
+        if res.returncode != 0:
+            return []
+        frames = sorted(Path(tmpdir).glob("h_*.jpg"))
+        samples: list[tuple[float, float]] = []
+        for i, fp in enumerate(frames):
+            img = cv2.imread(str(fp))
+            if img is None:
+                continue
+            # image-line angle is measured with y pointing down; negate so + means the same tilt direction as IMU roll
+            samples.append((i * interval, -estimate_horizon_roll_deg(img)))
+    if not samples:
+        return []
+    ts = np.array([t for t, _ in samples])
+    vals = np.array([v for _, v in samples])
+    if len(vals) >= 3:  # 3-tap median to reject Hough outliers
+        pad = np.pad(vals, 1, mode="edge")
+        vals = np.median(np.stack([pad[:-2], pad[1:-1], pad[2:]]), axis=0)
+    grid = np.arange(0.0, duration_sec + 1e-9, step_sec)
+    interp = np.interp(grid, ts, vals)
+    return [(round(float(start_sec + t), 3), clamp_roll_deg(float(v), max_abs_deg)) for t, v in zip(grid, interp)]
+
+
+def build_roll_sendcmd(
+    source_path: Path,
+    out_cmd_path: Path,
+    projection: ProjectionType,
+    start_sec: float,
+    duration_sec: float,
+    *,
+    ih_fov: float,
+    iv_fov: float,
+    gyro_cfg: Optional[dict] = None,
+) -> dict:
+    """IMU roll -> `sendcmd` file; falls back to `estimate_horizon_roll_deg` frames when the clip has no readable IMU."""
+    gyro_cfg = gyro_cfg or {}
+    step = float(gyro_cfg.get("step_sec", DEFAULT_STEP_SEC))
+    sign = float(gyro_cfg.get("roll_sign", -1.0))
+    limit = float(gyro_cfg.get("max_abs_deg", 45.0))
+
+    def _fallback(src: Path, dur: float, st: float) -> list[tuple[float, float]]:
+        return estimate_horizon_roll_series(
+            src, duration_sec, st, projection=projection, ih_fov=ih_fov, iv_fov=iv_fov, start_sec=start_sec
+        )
+
+    meta = write_gyro_roll_sendcmd(
+        source_path,
+        out_cmd_path,
+        duration_sec=start_sec + duration_sec,
+        step_sec=step,
+        start_sec=start_sec,
+        roll_sign=sign,
+        bias_deg=float(gyro_cfg.get("roll_bias_deg", 0.0)),
+        target=V360_LEVEL_INSTANCE,
+        fallback_roll_fn=_fallback,
+    )
+    meta["max_abs_deg"] = limit
+    return meta
+
+
 def _extract_flat_clip(
     input_path: Path,
     output_path: Path,
@@ -349,54 +498,221 @@ def _extract_flat_clip(
     width: int,
     height: int,
     has_audio: bool,
+    gyro_cfg: Optional[dict] = None,
+    use_hwaccel: bool = True,
 ) -> None:
-    """Render a clean rectilinear flat MP4 using FFmpeg v360 + Apple VideoToolbox (with libx264 fallback)."""
+    """Render a clean rectilinear flat MP4 using FFmpeg v360 + VideoToolbox decode/encode (with software fallback).
+
+    When `gyro_cfg` is set (and the recipe is a horizon-locked 360 angle), IMU `0x0300` roll (or the horizon-estimate
+    fallback for IMU-less clips) is injected via `sendcmd` -> `v360@lvl roll` with `rorder=rpy` so the roll is applied
+    about the camera lens axis before the yaw, leveling side views too.
+    """
     output_path.parent.mkdir(parents=True, exist_ok=True)
     duration = max(0.2, end_sec - start_sec)
 
-    if recipe.mode == "passthrough_flat":
-        vf = f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-        filter_args = ["-vf", vf]
-    else:
-        kf = recipe.keyframes[0] if recipe.keyframes else ReframeKeyframe(t=0.0, yaw=0.0, pitch=0.0)
-        pre_filter, v360_in = _v360_input_prefix(projection, recipe.ih_fov, recipe.iv_fov)
-        fov_part = f"h_fov={recipe.h_fov}"
-        if recipe.v_fov:
-            fov_part += f":v_fov={recipe.v_fov}"
-        v360_expr = (
-            f"{pre_filter}v360={v360_in}:output=flat:{fov_part}:"
-            f"yaw={kf.yaw}:pitch={kf.pitch}:roll={kf.roll}:w={width}:h={height}:interp=lanczos[vout]"
-        )
-        filter_args = ["-filter_complex", v360_expr, "-map", "[vout]"]
-        if has_audio:
-            filter_args += ["-map", "0:a:0?"]
+    with tempfile.TemporaryDirectory(prefix="vidx_gyro_") as gyro_tmp:
+        if recipe.mode == "passthrough_flat":
+            vf = f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+            filter_args = ["-vf", vf]
+        else:
+            kf = recipe.keyframes[0] if recipe.keyframes else ReframeKeyframe(t=0.0, yaw=0.0, pitch=0.0)
+            pre_filter, v360_in = _v360_input_prefix(projection, recipe.ih_fov, recipe.iv_fov)
+            fov_part = f"h_fov={recipe.h_fov}"
+            if recipe.v_fov:
+                fov_part += f":v_fov={recipe.v_fov}"
+            sendcmd_part = ""
+            v360_name = "v360"
+            rorder_part = ""
+            if gyro_cfg and gyro_cfg.get("enabled", True) and recipe.horizon_lock:
+                cmd_path = Path(gyro_tmp) / "gyro_roll.cmd"
+                build_roll_sendcmd(
+                    input_path, cmd_path, projection, start_sec, duration,
+                    ih_fov=recipe.ih_fov, iv_fov=recipe.iv_fov, gyro_cfg=gyro_cfg,
+                )
+                sendcmd_part = f"sendcmd=f={_ff_escape_path(cmd_path)},"
+                v360_name = V360_LEVEL_INSTANCE
+                rorder_part = ":rorder=rpy"
+            v360_expr = (
+                f"{pre_filter}{sendcmd_part}{v360_name}={v360_in}:output=flat:{fov_part}:"
+                f"yaw={kf.yaw}:pitch={kf.pitch}:roll={kf.roll}:w={width}:h={height}:interp=lanczos{rorder_part}[vout]"
+            )
+            filter_args = ["-filter_complex", v360_expr, "-map", "[vout]"]
+            if has_audio:
+                filter_args += ["-map", "0:a:0?"]
 
-    target_br = "12000k" if max(width, height) >= 1920 else "7500k"
-    # Prefer Apple Silicon hardware encoder; fall back cleanly to libx264 if unavailable
-    for vcodec_args in (
-        ["-c:v", "h264_videotoolbox", "-b:v", target_br, "-pix_fmt", "yuv420p"],
-        ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"],
-    ):
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-ss",
-            f"{start_sec:.3f}",
-            "-t",
-            f"{duration:.3f}",
-            "-i",
-            str(input_path),
-            *filter_args,
-            *vcodec_args,
-            *(["-c:a", "aac", "-b:a", "128k"] if has_audio else ["-an"]),
-            "-movflags",
-            "+faststart",
-            str(output_path),
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode == 0:
-            return
-    raise RuntimeError(f"Flat extraction failed for {output_path.name}: {res.stderr[-400:]}")
+        target_br = "12000k" if max(width, height) >= 1920 else "7500k"
+        # Prefer Apple Silicon hardware encoder; fall back cleanly to libx264 if unavailable
+        res = None
+        for vcodec_args in (
+            ["-c:v", "h264_videotoolbox", "-b:v", target_br, "-pix_fmt", "yuv420p"],
+            ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"],
+        ):
+            res = _run_ffmpeg_hwaccel_fallback(
+                lambda hw, vc=vcodec_args: [
+                    "ffmpeg", "-y", *hw,
+                    "-ss", f"{start_sec:.3f}",
+                    "-t", f"{duration:.3f}",
+                    "-i", str(input_path),
+                    *filter_args,
+                    *vc,
+                    *(["-c:a", "aac", "-b:a", "128k"] if has_audio else ["-an"]),
+                    "-movflags", "+faststart",
+                    str(output_path),
+                ],
+                use_hwaccel=use_hwaccel,
+            )
+            if res.returncode == 0:
+                return
+    raise RuntimeError(f"Flat extraction failed for {output_path.name}: {res.stderr[-400:] if res else ''}")
+
+
+def extract_4dir_index_frames_and_flac(
+    source_path: Path,
+    out_frames_dir: Path,
+    out_flac_path: Path,
+    *,
+    fps: float = 0.5,
+    width: int = 640,
+    height: int = 360,
+    h_fov: float = 100.0,
+    gyro_cmd_path: Optional[Path] = None,
+    duration_sec: Optional[float] = None,
+    start_sec: float = 0.0,
+    ih_fov: float = 193.0,
+    iv_fov: float = 193.0,
+    projection: Optional[ProjectionType] = None,
+    yaws: tuple[float, ...] = (0.0, 90.0, 180.0, 270.0),
+) -> dict:
+    """Single-pass 4-direction index decode + 48 kHz FLAC (`-hwaccel videotoolbox`, measured ~0.18 s per second of footage).
+
+    One FFmpeg process: `[0:v:1][0:v:0]hstack` -> optional `sendcmd=f=gyro_cmd_path` -> `fps` -> `split=4` -> four
+    `v360` flat views (yaw 0/90/180/270, `h_fov=100` so neighbours overlap) -> JPEG frames; audio -> 48 kHz FLAC.
+    All four `v360` instances share the name `v360@lvl` so one `sendcmd` roll keyframe levels every view
+    (`rorder=rpy`: roll about the camera lens axis first, then yaw).
+
+    Returns `{"frames": {yaw: [Path, ...]}, "flac": Path | None, "n_frames_per_dir": int, "projection": ...}`.
+    """
+    source_path = Path(source_path)
+    out_frames_dir = Path(out_frames_dir)
+    out_flac_path = Path(out_flac_path)
+    out_frames_dir.mkdir(parents=True, exist_ok=True)
+    out_flac_path.parent.mkdir(parents=True, exist_ok=True)
+
+    projection = projection or _detect_projection_from_streams(source_path)
+    pre_filter, v360_in = _v360_input_prefix(projection, ih_fov, iv_fov)
+    n = len(yaws)
+    sendcmd_part = f"sendcmd=f={_ff_escape_path(gyro_cmd_path)}," if gyro_cmd_path else ""
+    rorder = ":rorder=rpy" if gyro_cmd_path else ""
+    split_labels = "".join(f"[s{i}]" for i in range(n))
+    parts = [f"{pre_filter}{sendcmd_part}fps={fps},split={n}{split_labels}"]
+    out_args: list[str] = []
+    pattern_by_yaw: dict[float, str] = {}
+    for i, yaw in enumerate(yaws):
+        v_yaw = yaw if -180.0 <= yaw <= 180.0 else (yaw + 180.0) % 360.0 - 180.0  # v360 accepts only [-180, 180]
+        parts.append(
+            f"[s{i}]v360@lvl={v360_in}:output=flat:h_fov={h_fov}:yaw={v_yaw}:pitch=0:w={width}:h={height}:interp=lanczos{rorder}[o{i}]"
+        )
+        pat = str(out_frames_dir / f"yaw{int(round(yaw)) % 360:03d}_%05d.jpg")
+        pattern_by_yaw[yaw] = pat
+        out_args += ["-map", f"[o{i}]", "-q:v", "3", pat]
+    out_args += ["-map", "0:a:0?", "-vn", "-ar", "48000", "-c:a", "flac", str(out_flac_path)]
+
+    time_args: list[str] = ["-ss", f"{start_sec:.3f}"] if start_sec > 0 else []
+    if duration_sec:
+        time_args += ["-t", f"{duration_sec:.3f}"]
+
+    # stale outputs would be mixed into the glob below
+    for old in out_frames_dir.glob("yaw*_*.jpg"):
+        old.unlink()
+    if out_flac_path.exists():
+        out_flac_path.unlink()
+
+    res = _run_ffmpeg_hwaccel_fallback(
+        lambda hw: ["ffmpeg", "-y", *hw, *time_args, "-i", str(source_path), "-filter_complex", ";".join(parts), *out_args]
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"4-direction index pass failed for {source_path.name}: {res.stderr[-400:]}")
+
+    frames = {
+        yaw: sorted(out_frames_dir.glob(f"yaw{int(round(yaw)) % 360:03d}_*.jpg")) for yaw in yaws
+    }
+    return {
+        "frames": frames,
+        "flac": out_flac_path if out_flac_path.exists() else None,
+        "n_frames_per_dir": min((len(v) for v in frames.values()), default=0),
+        "projection": projection.value,
+    }
+
+
+def _ncc(a_gray: np.ndarray, b_gray: np.ndarray) -> float:
+    a = a_gray.astype(np.float64).ravel()
+    b = b_gray.astype(np.float64).ravel()
+    a -= a.mean()
+    b -= b.mean()
+    denom = float(np.linalg.norm(a) * np.linalg.norm(b))
+    return float(np.dot(a, b) / denom) if denom > 1e-9 else 0.0
+
+
+def _grab_flat_gray(
+    media_path: Path,
+    projection: ProjectionType,
+    time_sec: float,
+    yaw: float,
+    ih_fov: float,
+    iv_fov: float,
+    *,
+    legacy_order: bool = False,
+    size: tuple[int, int] = (320, 180),
+) -> Optional[np.ndarray]:
+    pre_filter, v360_in = _v360_input_prefix(projection, ih_fov, iv_fov)
+    if legacy_order and projection == ProjectionType.DFISHEYE_DUAL_STREAM:
+        pre_filter = "[0:v:0][0:v:1]hstack[in360];[in360]"
+    with tempfile.TemporaryDirectory(prefix="vidx_lens_ncc_") as tmpdir:
+        out = Path(tmpdir) / "f.png"
+        fg = f"{pre_filter}v360={v360_in}:output=flat:h_fov=82:yaw={yaw}:pitch=0:w={size[0]}:h={size[1]}[o]"
+        res = _run_ffmpeg_hwaccel_fallback(
+            lambda hw: ["ffmpeg", "-y", *hw, "-ss", f"{time_sec:.3f}", "-i", str(media_path), "-filter_complex", fg,
+                        "-map", "[o]", "-frames:v", "1", str(out)]
+        )
+        if res.returncode != 0:
+            return None
+        img = cv2.imread(str(out))
+    if img is None:
+        return None
+    return cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (5, 5), 0)
+
+
+def verify_insv_lrv_lens_alignment(
+    insv_path: Path,
+    lrv_path: Path,
+    *,
+    time_sec: float = 3.0,
+    ih_fov: float = 193.0,
+    iv_fov: float = 193.0,
+    min_ncc: float = 0.90,
+) -> dict:
+    """Per-camera-model lens-order calibration: canonical `.insv` yaw=0 must match `.lrv` yaw=0 (NCC >= `min_ncc`).
+
+    Reports the NCC of LRV yaw0 vs INSV yaw0 (canonical `[0:v:1][0:v:0]` order), vs INSV yaw180 (the opposite hemisphere),
+    and vs the LEGACY pre-v0.9 `[0:v:0][0:v:1]` order for evidence. `aligned` is True when canonical yaw0 NCC >= `min_ncc`
+    and it beats the opposite hemisphere.
+    """
+    insv_path, lrv_path = Path(insv_path), Path(lrv_path)
+    lrv = _grab_flat_gray(lrv_path, ProjectionType.DFISHEYE_SINGLE_STREAM, time_sec, 0.0, ih_fov, iv_fov)
+    ins0 = _grab_flat_gray(insv_path, ProjectionType.DFISHEYE_DUAL_STREAM, time_sec, 0.0, ih_fov, iv_fov)
+    ins180 = _grab_flat_gray(insv_path, ProjectionType.DFISHEYE_DUAL_STREAM, time_sec, 180.0, ih_fov, iv_fov)
+    legacy0 = _grab_flat_gray(insv_path, ProjectionType.DFISHEYE_DUAL_STREAM, time_sec, 0.0, ih_fov, iv_fov, legacy_order=True)
+    if lrv is None or ins0 is None or ins180 is None:
+        return {"aligned": False, "error": "frame_extraction_failed", "ncc_yaw0": 0.0, "ncc_yaw180": 0.0, "margin": 0.0}
+    ncc0, ncc180 = _ncc(lrv, ins0), _ncc(lrv, ins180)
+    return {
+        "aligned": bool(ncc0 >= min_ncc and ncc0 > ncc180),
+        "ncc_yaw0": round(ncc0, 4),
+        "ncc_yaw180": round(ncc180, 4),
+        "ncc_legacy_order_yaw0": round(_ncc(lrv, legacy0), 4) if legacy0 is not None else None,
+        "margin": round(ncc0 - ncc180, 4),
+        "time_sec": time_sec,
+    }
 
 
 def run_reframe_pipeline(
@@ -588,6 +904,8 @@ def run_reframe_pipeline(
                         w,
                         h,
                         has_audio=asset.audio_streams > 0,
+                        gyro_cfg=presets.get("gyro_roll"),
+                        use_hwaccel=bool(presets.get("hwaccel", "videotoolbox")),
                     )
                     # Auto-stabilize once during Phase 1 extraction if raw 360 projection exhibits handheld/trail shake
                     # so saved `01_flat_streams/*.mp4` are permanently smooth and we NEVER go back to raw `.insv`/`.lrv`!

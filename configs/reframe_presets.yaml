@@ -1,63 +1,96 @@
 # Generic Phase 1 Reframe & Multi-View Extraction Presets
 # Calibrated from Phase 1 real-footage evaluation (bike_trip_real_eval).
 
-default_ih_fov: 196.0
-default_iv_fov: 196.0
+# Insta360 X5 measured dual-fisheye lens calibration (v0.9.0; was 196 pre-calibration)
+default_ih_fov: 193.0
+default_iv_fov: 193.0
+
+# Apple VideoToolbox hardware decode (`-hwaccel videotoolbox`, ~3.0x-3.7x faster). Falls back to software
+# decode automatically if VideoToolbox returns non-zero on an exotic codec.
+hwaccel: videotoolbox
+
+# Gravity-derived horizon roll from the Insta360 `0x0300` IMU trailer -> FFmpeg `sendcmd` keyframes (`v360@lvl roll`).
+# Clips without IMU (e.g. #070) fall back to image-based `estimate_horizon_roll_deg`.
+gyro_roll:
+  enabled: true
+  step_sec: 0.5
+  roll_sign: -1.0   # v360 roll correction = -measured tilt (visually calibrated on #036/#065/#089)
+  roll_bias_deg: 0.0  # static per-camera/mount sensor bias subtracted before leveling (0 = full gravity leveling)
+  max_abs_deg: 45.0
+
+# Single-pass 4-direction index decode (yaw 0/90/180/270 @ 0.5 fps + 48 kHz FLAC)
+index_pass:
+  fps: 0.5
+  width: 640
+  height: 360
+  h_fov: 100.0
 
 # Mount-level horizon roll offset (degrees). Set 0.0 for level mounts, or calibrate per mount.
 default_mount_roll: 0.0
 
 aspects:
   "16:9":
-    width: 1280
-    height: 720
+    width: 1920
+    height: 1080
     h_fov: 82.0
     v_fov: 52.0
   "9:16":
-    width: 720
-    height: 1280
+    width: 1080
+    height: 1920
     h_fov: 66.0
     v_fov: 100.0
 
-# Seam-safe 6-direction compass avoiding the +/-90 deg dual-fisheye stitch boundary
-# `role_prior` gently favors primary narrative angles (road ahead, subject/rider) over noisy roadside clutter
+# Seam-aware 8-direction 360° compass covering all 4 cardinal sides (0°, ±90°, 180°) + 4 diagonals (±55°, ±125°)
+# Zero artificial preset roll tilt (`roll: 0.0`) so side views stay horizon-level!
 compass_directions:
   - name: front_pov
     yaw: 0.0
     pitch: -2.0
     roll: 0.0
     seam_penalty: 0.0
-    role_prior: 0.12
+    role_prior: 0.08
   - name: rear_selfie
     yaw: 180.0
-    pitch: 14.0
+    pitch: 10.0
     roll: 0.0
     seam_penalty: 0.0
-    role_prior: 0.10
+    role_prior: 0.08
+  - name: left_side
+    yaw: -85.0
+    pitch: 2.0
+    roll: 0.0
+    seam_penalty: 0.09
+    role_prior: -0.03
+  - name: right_side
+    yaw: 85.0
+    pitch: 2.0
+    roll: 0.0
+    seam_penalty: 0.09
+    role_prior: -0.03
   - name: front_left
     yaw: -55.0
     pitch: 0.0
-    roll: -12.0
+    roll: 0.0
     seam_penalty: 0.08
     role_prior: -0.05
   - name: front_right
     yaw: 55.0
     pitch: 0.0
-    roll: 12.0
+    roll: 0.0
     seam_penalty: 0.08
-    role_prior: -0.03
+    role_prior: -0.04
   - name: rear_left
     yaw: -125.0
     pitch: 2.0
-    roll: -12.0
+    roll: 0.0
     seam_penalty: 0.10
-    role_prior: -0.08
+    role_prior: -0.06
   - name: rear_right
     yaw: 125.0
     pitch: 2.0
-    roll: 12.0
+    roll: 0.0
     seam_penalty: 0.08
-    role_prior: 0.0
+    role_prior: -0.03
 
 selection:
   window_sec: 5.0
