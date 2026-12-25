@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import math
 import shlex
 import shutil
 import subprocess
@@ -18,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from vidx.core.cost_ledger import log_cost
 from vidx.core.schemas import CaptionCue, EditPlan, RenderOutput
-from vidx.m06_render.color import build_clip_color_grade_filter
+from vidx.m06_render.color import NIGHT_PRESETS, build_clip_color_grade_filter, probe_clip_color_metrics
 from vidx.m06_render.vfx import DECLARATIVE_VFX_MODES, ensure_rendered_vfx_clip
 from vidx.m01_ingest.ingest import probe_media
 
@@ -229,6 +230,106 @@ def export_otio_json(plan: EditPlan, output_path: Path) -> Path:
     return output_path
 
 
+def _clip_speed(clip) -> float:
+    return max(0.5, min(2.0, float(clip.speed or 1.0)))
+
+
+def _snap_frames(seconds: float, fps: float) -> int:
+    """Nearest whole number of frames (`>= 1`) for `seconds` on the `1/fps` grid."""
+    return max(1, int(math.floor(seconds * fps + 0.5)))
+
+
+def _nominal_clip_frames(clip, fps: float) -> int:
+    return _snap_frames(max(0.2, (clip.out_sec - clip.in_sec) / _clip_speed(clip)), fps)
+
+
+def _is_xfade(clip) -> bool:
+    return clip.transition_out in XFADE_MAP and clip.transition_dur_sec > 0.0
+
+
+def _xfade_frames(clip, fps: float, cum_frames: int, next_frames: int) -> int:
+    """Frame-snapped crossfade length, clamped so it never exceeds either neighbour."""
+    return max(1, min(_snap_frames(clip.transition_dur_sec, fps), cum_frames - 1, next_frames - 1))
+
+
+def _slice_total_frames(clips: list, fps: float) -> int:
+    """Exact output frame count of a `concat`/`xfade` chained slice (frame-grid arithmetic, zero float drift)."""
+    total = _nominal_clip_frames(clips[0], fps)
+    for i in range(1, len(clips)):
+        nxt = _nominal_clip_frames(clips[i], fps)
+        td = _xfade_frames(clips[i - 1], fps, total, nxt) if _is_xfade(clips[i - 1]) else 0
+        total += nxt - td
+    return total
+
+
+def _is_graded_clip(clip) -> bool:
+    return bool(getattr(clip, "color_grade_preset", None) or clip.visual_effect)
+
+
+def _is_night_or_dusk(clip) -> bool:
+    preset = getattr(clip, "color_grade_preset", None)
+    return (
+        preset in NIGHT_PRESETS
+        or preset == "twilight_dusk_dread"
+        or clip.visual_effect in {"astro_night_glow", "starlight_bokeh_parallax_title"}
+    )
+
+
+def _preprobe_grade_context(clips: list) -> tuple[list[Optional[dict]], list[Optional[float]]]:
+    """Pre-probe Lab-b across `clips` and derive a smoothed scene-neighbourhood `target_lab_b` for hard cuts.
+
+    `route_elevation_map_card` full-canvas cards (and intentional night/dusk looks) neither contribute to nor receive a
+    target. Clips joined only by xfades are left alone (the dissolve already hides the white-balance step).
+    """
+    n = len(clips)
+    metrics: list[Optional[dict]] = [None] * n
+    for i, c in enumerate(clips):
+        if not _is_graded_clip(c) or c.visual_effect == "route_elevation_map_card":
+            continue
+        try:
+            metrics[i] = probe_clip_color_metrics(c.source_path, c.in_sec, c.out_sec)
+        except Exception:  # noqa: BLE001 - a probe failure must never abort a render
+            metrics[i] = None
+
+    def _usable(j: int) -> bool:
+        return 0 <= j < n and metrics[j] is not None and not _is_night_or_dusk(clips[j])
+
+    targets: list[Optional[float]] = [None] * n
+    for i in range(n):
+        if not _usable(i):
+            continue
+        vals = [float(metrics[i]["lab_b"])]  # type: ignore[index]
+        if i > 0 and not _is_xfade(clips[i - 1]) and _usable(i - 1):
+            vals.append(float(metrics[i - 1]["lab_b"]))  # type: ignore[index]
+        if i < n - 1 and not _is_xfade(clips[i]) and _usable(i + 1):
+            vals.append(float(metrics[i + 1]["lab_b"]))  # type: ignore[index]
+        if len(vals) > 1:
+            targets[i] = round(sum(vals) / len(vals), 2)
+    return metrics, targets
+
+
+def _render_caption_overlay_cropped(cue: CaptionCue, width: int, height: int, out_png: Path) -> Optional[tuple[int, int]]:
+    """Render the full-frame caption PNG, then crop it to its alpha bounding box.
+
+    Returns the `(x, y)` overlay offset (or `None` for an empty caption). Overlaying a ~900x150 crop instead of a
+    1920x1080 canvas per cue keeps 50+ caption filtergraphs fast on `h264_videotoolbox`.
+    """
+    render_caption_overlay_png(cue, width, height, out_png)
+    img = Image.open(out_png).convert("RGBA")
+    bbox = img.getchannel("A").getbbox()
+    if bbox is None:
+        return None
+    pad = 6
+    x0 = max(0, bbox[0] - pad)
+    y0 = max(0, bbox[1] - pad)
+    x0 -= x0 % 2
+    y0 -= y0 % 2
+    x1 = min(width, bbox[2] + pad)
+    y1 = min(height, bbox[3] + pad)
+    img.crop((x0, y0, x1, y1)).save(str(out_png), "PNG")
+    return x0, y0
+
+
 def _render_video_slice(
     clips_slice: list,
     cues_slice: list[tuple[CaptionCue, float, float]],
@@ -242,20 +343,42 @@ def _render_video_slice(
     filter_path: Path,
     v_bitrate: str,
     master_audio_path: Optional[Path] = None,
+    clip_metrics: Optional[list[Optional[dict]]] = None,
+    target_lab_b: Optional[list[Optional[float]]] = None,
 ) -> list[str]:
-    """Render a slice of `TimelineClip`s + time-local `(cue, local_start, local_end)` captions into `out_mp4`."""
+    """Render a slice of `TimelineClip`s + time-local `(cue, local_start, local_end)` captions into `out_mp4`.
+
+    `clip_metrics` / `target_lab_b` (aligned with `clips_slice`) carry the pre-probed cross-cut white-balance context;
+    when omitted they are probed for this slice. Per-clip durations and `xfade` offsets are snapped to exact `1/fps`
+    frame multiples so the video timeline matches the 48 kHz master audio to well under 40 ms across 50+ clips.
+    """
     inputs: list[str] = []
     filter_lines: list[str] = []
+    if clip_metrics is None or target_lab_b is None:
+        clip_metrics, target_lab_b = _preprobe_grade_context(clips_slice)
+    clip_frames: list[int] = []
 
     for i, clip in enumerate(clips_slice):
         raw_dur = max(0.2, clip.out_sec - clip.in_sec)
-        spd = max(0.5, min(2.0, float(clip.speed or 1.0)))
+        spd = _clip_speed(clip)
         pts_expr = "PTS-STARTPTS" if abs(spd - 1.0) < 1e-3 else f"(PTS-STARTPTS)/{spd:.4f}"
 
         eff_src = clip.source_path
         eff_in = clip.in_sec
         eff_out = clip.out_sec
+        grade_kwargs = dict(
+            preset_name=getattr(clip, "color_grade_preset", None),
+            visual_effect=clip.visual_effect,
+            metrics=clip_metrics[i],
+            target_lab_b=target_lab_b[i],
+        )
+        graded_inside_vfx = False
         if clip.visual_effect in DECLARATIVE_VFX_MODES:
+            # GRADE BEFORE VFX: the raw background is graded while the segment is trimmed, so the crisp 2.5D titles,
+            # frosted HUDs and dark topographic map cards composited afterwards never see LUT / denoise / sharpen.
+            vfx_grade = ""
+            if clip.visual_effect != "route_elevation_map_card":
+                vfx_grade = build_clip_color_grade_filter(clip.source_path, clip.in_sec, clip.out_sec, **grade_kwargs)
             rendered_vfx = ensure_rendered_vfx_clip(
                 clip.source_path,
                 clip.in_sec,
@@ -266,61 +389,70 @@ def _render_video_slice(
                 width=w,
                 height=h,
                 fps=fps,
+                color_grade_filter=vfx_grade,
             )
             if rendered_vfx is not None and rendered_vfx.exists():
                 eff_src = str(rendered_vfx)
                 eff_in = 0.0
                 eff_out = round(float(probe_media(rendered_vfx).get("format", {}).get("duration", raw_dur) or raw_dur), 3)
                 raw_dur = max(0.2, eff_out)
+                graded_inside_vfx = True
 
-        inputs += ["-ss", f"{eff_in:.3f}", "-t", f"{raw_dur:.3f}", "-i", eff_src]
-        color_vfx = build_clip_color_grade_filter(
-            eff_src,
-            eff_in,
-            eff_out,
-            preset_name=getattr(clip, "color_grade_preset", None),
-            visual_effect=clip.visual_effect,
-        )
+        n_frames = _snap_frames(raw_dur / spd, fps)
+        clip_frames.append(n_frames)
+        # `-t` carries 2 spare source frames; `trim=end_frame` below cuts to the exact frame count.
+        inputs += ["-ss", f"{eff_in:.3f}", "-t", f"{n_frames / fps * spd + 2.0 / fps:.4f}", "-i", eff_src]
+        if graded_inside_vfx:
+            color_vfx = ""  # background already graded BEFORE the VFX layer was composited
+        else:
+            color_vfx = build_clip_color_grade_filter(
+                eff_src,
+                eff_in,
+                eff_out,
+                **{**grade_kwargs, "metrics": clip_metrics[i] if eff_src == clip.source_path else None},
+            )
         smooth_slowmo = f",minterpolate=fps={fps}:mi_mode=blend" if spd < 0.88 else ""
+        regrid = f",fps={fps}" if (abs(spd - 1.0) >= 1e-3 or smooth_slowmo) else ""
         filter_lines.append(
             f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos+accurate_rnd+full_chroma_inp,"
-            f"crop={w}:{h},setsar=1,fps={fps}{color_vfx},format=yuv420p,setpts={pts_expr}{smooth_slowmo},settb=1/15360[v{i}]"
+            f"crop={w}:{h},setsar=1,fps={fps}{color_vfx},format=yuv420p,setpts={pts_expr}{smooth_slowmo}{regrid},"
+            f"tpad=stop_mode=clone:stop_duration=0.2,trim=end_frame={n_frames},setpts=PTS-STARTPTS,settb=1/15360[v{i}]"
         )
 
     if len(clips_slice) == 1:
         cur_label = "[v0]"
     else:
         cur_label = "[v0]"
-        spd0 = max(0.5, min(2.0, float(clips_slice[0].speed or 1.0)))
-        cum_dur = max(0.2, (clips_slice[0].out_sec - clips_slice[0].in_sec) / spd0)
+        cum_frames = clip_frames[0]
         for i in range(1, len(clips_slice)):
             prev_clip = clips_slice[i - 1]
-            cur_clip = clips_slice[i]
-            cur_spd = max(0.5, min(2.0, float(cur_clip.speed or 1.0)))
-            cur_dur = max(0.2, (cur_clip.out_sec - cur_clip.in_sec) / cur_spd)
+            cur_frames = clip_frames[i]
             out_label = f"[vx{i}]"
 
             xf_name = XFADE_MAP.get(prev_clip.transition_out)
             if xf_name and prev_clip.transition_dur_sec > 0.0:
-                td = prev_clip.transition_dur_sec
-                offset = max(0.0, round(cum_dur - td, 3))
+                td_f = _xfade_frames(prev_clip, fps, cum_frames, cur_frames)
                 filter_lines.append(
-                    f"{cur_label}[v{i}]xfade=transition={xf_name}:duration={td:.3f}:offset={offset:.3f},settb=1/15360{out_label}"
+                    f"{cur_label}[v{i}]xfade=transition={xf_name}:duration={td_f / fps:.6f}:"
+                    f"offset={(cum_frames - td_f) / fps:.6f},settb=1/15360{out_label}"
                 )
-                cum_dur = cum_dur + cur_dur - td
+                cum_frames = cum_frames + cur_frames - td_f
             else:
                 filter_lines.append(f"{cur_label}[v{i}]concat=n=2:v=1:a=0,settb=1/15360{out_label}")
-                cum_dur = cum_dur + cur_dur
+                cum_frames = cum_frames + cur_frames
             cur_label = out_label
 
     next_input_idx = len(clips_slice)
     for c_idx, (cue, loc_s, loc_e) in enumerate(cues_slice):
         png_path = cap_dir / f"{cue.cue_id}.png"
-        render_caption_overlay_png(cue, w, h, png_path)
+        offset_xy = _render_caption_overlay_cropped(cue, w, h, png_path)
+        if offset_xy is None:
+            continue
         inputs += ["-i", str(png_path)]
         out_lbl = f"[vcap{c_idx}]"
         filter_lines.append(
-            f"{cur_label}[{next_input_idx}:v]overlay=0:0:enable='between(t,{loc_s:.3f},{loc_e:.3f})',format=yuv420p{out_lbl}"
+            f"{cur_label}[{next_input_idx}:v]overlay={offset_xy[0]}:{offset_xy[1]}:"
+            f"enable='between(t,{loc_s:.3f},{loc_e:.3f})',format=yuv420p{out_lbl}"
         )
         cur_label = out_lbl
         next_input_idx += 1
@@ -386,7 +518,11 @@ def run_render_pipeline(
     vfx_cache_dir = render_dir / "_vfx_cache"
     v_bitrate = "12500k" if max(w, h) >= 1920 else "6500k"
 
-    if len(plan.clips) <= 24:
+    # Caption-heavy long-form (>30 cues) renders in cut-aligned chunks of <=12 clips so each FFmpeg filtergraph stays small.
+    heavy_captions = len(plan.captions) > 30
+    max_chunk_clips = 12 if heavy_captions else 14
+
+    if len(plan.clips) <= 24 and not heavy_captions:
         local_cues = [(cue, cue.start_sec, cue.end_sec) for cue in plan.captions]
         used_cmd = _render_video_slice(
             plan.clips,
@@ -408,9 +544,12 @@ def run_render_pipeline(
         for idx_c in range(len(plan.clips)):
             is_end = idx_c == len(plan.clips) - 1
             prev_is_cut = plan.clips[idx_c].transition_out not in XFADE_MAP or plan.clips[idx_c].transition_dur_sec <= 0.0
-            if is_end or ((idx_c - c_start + 1) >= 14 and prev_is_cut):
+            if is_end or ((idx_c - c_start + 1) >= max_chunk_clips and prev_is_cut):
                 chunk_ranges.append((c_start, idx_c + 1))
                 c_start = idx_c + 1
+
+        # One global pre-probe so cross-cut white-balance targets see neighbours across chunk boundaries too.
+        all_metrics, all_targets = _preprobe_grade_context(plan.clips)
 
         with tempfile.TemporaryDirectory(prefix="vidx_vchunks_") as tmp_chunks_str:
             tmp_chunks = Path(tmp_chunks_str)
@@ -420,12 +559,7 @@ def run_render_pipeline(
 
             for ch_i, (s_i, e_i) in enumerate(chunk_ranges):
                 sub_clips = plan.clips[s_i:e_i]
-                ch_dur = 0.0
-                for j, cl in enumerate(sub_clips):
-                    spd_j = max(0.5, min(2.0, float(cl.speed or 1.0)))
-                    d_j = max(0.2, (cl.out_sec - cl.in_sec) / spd_j)
-                    has_xf = (j < len(sub_clips) - 1) and (cl.transition_out in XFADE_MAP) and (cl.transition_dur_sec > 0.0)
-                    ch_dur += max(0.2, d_j - (cl.transition_dur_sec if has_xf else 0.0))
+                ch_dur = _slice_total_frames(sub_clips, fps) / fps  # frame-grid exact
 
                 t_ch_start = t_cursor
                 t_ch_end = t_cursor + ch_dur
@@ -456,6 +590,8 @@ def run_render_pipeline(
                     filter_path=ch_fg,
                     v_bitrate=v_bitrate,
                     master_audio_path=None,
+                    clip_metrics=all_metrics[s_i:e_i],
+                    target_lab_b=all_targets[s_i:e_i],
                 )
                 all_fg_sections.append(f"# --- CHUNK {ch_i:03d} [{s_i}..{e_i}) t={t_ch_start:.2f}..{t_ch_end:.2f}s ---\n" + ch_fg.read_text(encoding="utf-8"))
                 chunk_mp4s.append(ch_mp4)

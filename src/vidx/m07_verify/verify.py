@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
+from typing import Optional
 
 import cv2
 import numpy as np
@@ -35,10 +36,183 @@ def _run_blackdetect(video_path: Path) -> int:
     return len(re.findall(r"black_start:", res.stderr))
 
 
-def _run_silencedetect(video_path: Path) -> int:
-    cmd = ["ffmpeg", "-i", str(video_path), "-af", "silencedetect=n=-55dB:d=1.0", "-vn", "-f", "null", "-"]
+# --- v0.8.3 fail-closed gate constants -------------------------------------------------------------------------
+DURATION_DRIFT_TOL_SEC = 0.20
+SILENCE_MIN_SEC = 1.1
+SILENCE_WINDOW_TOL_SEC = 0.15
+INTENTIONAL_SILENCE_CUES = frozenset({"off", "none", "silence", "diegetic_only"})
+CAPTION_OVERLAP_TOL_SEC = 0.04
+CAPTION_TAIL_TOL_SEC = 0.15
+VO_OVERFLOW_TOL_SEC = 0.12
+AUDIO_VIDEO_LEN_TOL_SEC = 0.35
+
+_NUM = r"(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)"
+_SIL_START_RE = re.compile(r"silence_start:\s*" + _NUM)
+_SIL_END_RE = re.compile(r"silence_end:\s*" + _NUM)
+
+
+def _parse_silence_intervals(stderr: str, total_dur: Optional[float] = None) -> list[tuple[float, float]]:
+    """Parse `(silence_start, silence_end)` pairs from ffmpeg `silencedetect` stderr.
+
+    A trailing `silence_start` with no matching `silence_end` (silence runs to EOF) is closed at `total_dur` when known.
+    """
+    intervals: list[tuple[float, float]] = []
+    open_start: Optional[float] = None
+    for line in stderr.splitlines():
+        ms = _SIL_START_RE.search(line)
+        if ms:
+            open_start = max(0.0, float(ms.group(1)))
+        me = _SIL_END_RE.search(line)
+        if me and open_start is not None:
+            intervals.append((open_start, float(me.group(1))))
+            open_start = None
+    if open_start is not None and total_dur is not None and total_dur > open_start:
+        intervals.append((open_start, float(total_dur)))
+    return intervals
+
+
+def _run_silencedetect_intervals(video_path: Path, total_dur: Optional[float] = None) -> list[tuple[float, float]]:
+    cmd = ["ffmpeg", "-i", str(video_path), "-af", f"silencedetect=n=-55dB:d={SILENCE_MIN_SEC}", "-vn", "-f", "null", "-"]
     res = subprocess.run(cmd, capture_output=True, text=True)
-    return len(re.findall(r"silence_start:", res.stderr))
+    return _parse_silence_intervals(res.stderr, total_dur)
+
+
+def _run_silencedetect(video_path: Path) -> int:
+    return len(_run_silencedetect_intervals(video_path))
+
+
+def _clip_timeline_windows(plan: EditPlan) -> list[tuple[float, float]]:
+    """Rendered-timeline `(start, end)` for every clip (speed-clamped, xfade overlap aware)."""
+    windows: list[tuple[float, float]] = []
+    cursor = 0.0
+    last = len(plan.clips) - 1
+    for i, c in enumerate(plan.clips):
+        spd = max(0.5, min(2.0, float(c.speed or 1.0)))
+        dur = max(0.0, (c.out_sec - c.in_sec) / spd)
+        xf = c.transition_dur_sec if (i < last and c.transition_out.startswith("xfade_")) else 0.0
+        windows.append((round(cursor, 3), round(cursor + dur, 3)))
+        cursor += dur - xf
+    return windows
+
+
+def _intentional_silence_windows(plan: EditPlan) -> list[tuple[float, float]]:
+    """Merged timeline windows of beats whose `music_cue` explicitly asks for silence / diegetic-only sound."""
+    wins = [
+        w
+        for c, w in zip(plan.clips, _clip_timeline_windows(plan))
+        if str(c.music_cue or "").strip().lower() in INTENTIONAL_SILENCE_CUES
+    ]
+    merged: list[tuple[float, float]] = []
+    for s, e in sorted(wins):
+        if merged and s <= merged[-1][1] + 0.05:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+        else:
+            merged.append((s, e))
+    return merged
+
+
+def _unexpected_silence_defects(plan: EditPlan, intervals: list[tuple[float, float]]) -> list[str]:
+    """Dead-silence intervals >= 1.1s that are NOT fully inside an intentional silent/diegetic beat become defects."""
+    allowed = _intentional_silence_windows(plan)
+    defects: list[str] = []
+    for s, e in intervals:
+        if e - s < SILENCE_MIN_SEC - 1e-6:
+            continue
+        inside = any(s >= ws - SILENCE_WINDOW_TOL_SEC and e <= we + SILENCE_WINDOW_TOL_SEC for ws, we in allowed)
+        if not inside:
+            defects.append(f"Unexpected dead silence {e - s:.2f}s at {s:.2f}s-{e:.2f}s (no music_cue off/silence/diegetic_only beat)")
+    return defects
+
+
+def _caption_hygiene_defects(plan: EditPlan, expected_dur: float) -> list[str]:
+    """Same-style caption overlap, cues running past the timeline end, and leaked `<tag>` markers."""
+    defects: list[str] = []
+    by_style: dict[str, list] = {}
+    for cue in plan.captions:
+        by_style.setdefault(cue.style, []).append(cue)
+        if cue.end_sec <= cue.start_sec:
+            defects.append(f"Caption cue {cue.cue_id} has non-positive span ({cue.start_sec:.2f}s-{cue.end_sec:.2f}s)")
+        if cue.end_sec > expected_dur + CAPTION_TAIL_TOL_SEC:
+            defects.append(
+                f"Caption cue {cue.cue_id} ends at {cue.end_sec:.2f}s past timeline end {expected_dur:.2f}s (+{CAPTION_TAIL_TOL_SEC}s tolerance)"
+            )
+        if "<" in cue.text or ">" in cue.text:
+            defects.append(f"Caption cue {cue.cue_id} leaks a '<' or '>' tag marker: {cue.text[:60]!r}")
+    for style, cues in by_style.items():
+        ordered = sorted(cues, key=lambda c: (c.start_sec, c.end_sec))
+        prev = None
+        for cur in ordered:
+            if prev is not None and prev.end_sec > cur.start_sec + CAPTION_OVERLAP_TOL_SEC:
+                defects.append(
+                    f"Caption overlap ({style}): {prev.cue_id} ends {prev.end_sec:.2f}s but {cur.cue_id} starts {cur.start_sec:.2f}s"
+                )
+            if prev is None or cur.end_sec > prev.end_sec:
+                prev = cur
+    return defects
+
+
+def _vo_spans(plan: EditPlan) -> list[tuple[int, int]]:
+    """`(first_clip_idx, last_clip_idx)` of every VO beat, mirroring audio.py's effective `vo_span_clips` logic."""
+    spans: list[tuple[int, int]] = []
+    skip_until = -1
+    for i, clip in enumerate(plan.clips):
+        if i <= skip_until or not clip.voiceover_text:
+            continue
+        span_n = max(1, int(getattr(clip, "vo_span_clips", 1) or 1))
+        eff = 1
+        for k in range(1, span_n):
+            if i + k < len(plan.clips) and not plan.clips[i + k].has_original_speech and not plan.clips[i + k].voiceover_text:
+                eff += 1
+            else:
+                break
+        spans.append((i, i + eff - 1))
+        skip_until = i + eff - 1
+    return spans
+
+
+def _vo_overflow_defects(plan: EditPlan) -> list[str]:
+    """Flag narration caption cues that spill past the end of their assigned VO clip span (VO crossing a cut)."""
+    windows = _clip_timeline_windows(plan)
+    storyteller = [c for c in plan.captions if c.speaker == "storyteller"]
+    spans = _vo_spans(plan)
+    span_segs = [plan.clips[first].segment_id for first, _ in spans]
+    defects: list[str] = []
+    for (first, last), seg in zip(spans, span_segs):
+        span_start, span_end = windows[first][0], windows[last][1]
+        # A span that ends in an xfade overlaps the NEXT clip by the fade length, so the next VO beat's first cue can start
+        # inside this span's window. Those cues belong to that beat (checked in its own iteration), never to this one.
+        foreign = tuple(f"cue_{other}_" for other in span_segs if other != seg)
+        mine = [
+            c
+            for c in storyteller
+            if c.cue_id.startswith(f"cue_{seg}_")
+            or (span_start - 0.05 <= c.start_sec < span_end and not c.cue_id.startswith(foreign))
+        ]
+        if not mine:
+            continue
+        worst = max(mine, key=lambda c: c.end_sec)
+        overflow = worst.end_sec - span_end
+        if overflow > VO_OVERFLOW_TOL_SEC:
+            defects.append(
+                f"VO overflow across cut: {seg} narration cue {worst.cue_id} ends {worst.end_sec:.2f}s, "
+                f"{overflow:.2f}s past its {last - first + 1}-clip span end {span_end:.2f}s"
+            )
+    return defects
+
+
+def _audio_report_defects(project_dir: Path, plan: EditPlan, expected_dur: float) -> list[str]:
+    """Cross-check `05_audio/<plan_id>_audio_report.json` master length against the timeline (VO truncation / padding)."""
+    rp = project_dir / "05_audio" / f"{plan.plan_id}_audio_report.json"
+    if not rp.exists():
+        return []
+    try:
+        data = json.loads(rp.read_text(encoding="utf-8"))
+        a_dur = float(data["duration_sec"])
+    except Exception as exc:  # noqa: BLE001
+        return [f"Audio report {rp.name} unreadable ({type(exc).__name__}); cannot confirm VO fit"]
+    if abs(a_dur - expected_dur) > AUDIO_VIDEO_LEN_TOL_SEC:
+        return [f"Audio master {a_dur:.2f}s vs timeline {expected_dur:.2f}s differ by >{AUDIO_VIDEO_LEN_TOL_SEC}s (VO truncated or A/V drift)"]
+    return []
 
 
 def _build_cut_verify_sheet(video_path: Path, plan: EditPlan, out_path: Path) -> Path:
@@ -113,7 +287,8 @@ def run_verify_pipeline(
     delta = round(abs(actual_dur - expected_dur), 3)
 
     black_events = _run_blackdetect(vpath)
-    silence_events = _run_silencedetect(vpath)
+    silence_intervals = _run_silencedetect_intervals(vpath, total_dur=actual_dur)
+    silence_events = len(silence_intervals)
     loud = measure_loudness(vpath, target_lufs=plan.target_lufs)
     lufs = round(loud["input_i"], 2)
     peak = round(loud["input_tp"], 2)
@@ -122,8 +297,12 @@ def run_verify_pipeline(
     ascii_path = _build_timeline_ascii(plan, verify_dir / f"{plan.plan_id}_timeline_ascii.txt")
 
     defects: list[str] = []
-    if delta > 0.6:
+    if delta > DURATION_DRIFT_TOL_SEC:
         defects.append(f"Duration drift {delta:.2f}s (expected {expected_dur}s, got {actual_dur}s)")
+    defects.extend(_unexpected_silence_defects(plan, silence_intervals))
+    defects.extend(_caption_hygiene_defects(plan, expected_dur))
+    defects.extend(_vo_overflow_defects(plan))
+    defects.extend(_audio_report_defects(project_dir, plan, expected_dur))
     if black_events > 0:
         defects.append(f"Detected {black_events} black frame event(s)")
     if lufs > -60.0 and abs(lufs - plan.target_lufs) > 1.5:

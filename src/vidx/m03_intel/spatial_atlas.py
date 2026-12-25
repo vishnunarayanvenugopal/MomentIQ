@@ -31,9 +31,11 @@ from vidx.m01_reframe.reframe import load_reframe_presets, probe_compass_window
 ROLE_YAW_MAP: dict[str, float] = {
     "front_pov": 0.0,
     "front_right": 55.0,
+    "right_side": 85.0,
     "rear_right": 125.0,
     "rear_selfie": 180.0,
     "rear_left": -125.0,
+    "left_side": -85.0,
     "front_left": -55.0,
     "passthrough_flat": 0.0,
 }

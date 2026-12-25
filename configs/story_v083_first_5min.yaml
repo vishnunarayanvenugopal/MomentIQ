@@ -1,0 +1,967 @@
+# VidX v0.8.3 — declarative story spec for the "Five Summits" first-5-minute demo.
+#
+# Compiled by `vidx.m04_director.v083_declarative_compiler.compile_declarative_story_plan` into the EditPlan
+# `plan_v083_first_5min_demo_1_1x_16x9`.  This file replaces the hardcoded scratch timeline script.
+#
+# Beat keys (all optional unless marked *):
+#   id*                 unique beat id (used by `reuse_of`)
+#   src*                "<root>:<file>"  (roots are declared in `roots`) — or `src_candidates` (first existing wins)
+#   in_sec* / out_sec*  source window in seconds (snapped to the 30 fps grid by the compiler)
+#   role                view_role label (falls back to FlatManifest role / filename token)
+#   audio_mode          dialogue | cinematic_ambient   ("muted" is rejected by the compiler)
+#   orig                true -> live on-camera speech (has_original_speech)
+#   caption             conversation caption (only with orig)
+#   vo / vo_span        voice-over text on the FIRST clip of a span + number of clips it spans
+#   breath              banter | narrative | awe   (variable post-VO cushion; see `breath_cushion_sec`)
+#   breath_sec          explicit cushion override in seconds
+#   emotion / grade / music / vfx / vfx_params / whats / subjects
+#   transition_out / transition_dur_sec / audio_pre_lap_sec
+#   expand              forward (default: later out_sec first; in-point may slide <=1 s earlier only as a fallback)
+#                       | forward_only (in-point is protected) | backward (earlier in_sec first) | both (forward first,
+#                       uncapped backward fallback) — how voice-first sizing lengthens a clip
+#   window_limits       [lo, hi] hard source-time limits for any expansion
+#   lock_duration       true -> never resized (e.g. exact 1-bar highway cuts)
+#   reuse_of            id of an EARLIER beat whose source window this beat intentionally re-shows (tease -> payoff)
+#   generated           memory cutaway key rendered by `ensure_v083_memory_cutaways`
+
+version: "0.8.3"
+
+plan:
+  project: full_bike_trip_film
+  plan_id: plan_v083_first_5min_demo_1_1x_16x9
+  story_id: story_v083_five_summits_1_1x
+  title: "Five Summits Unplanned (v0.8.3 Declarative Cut - Voice-First, Disclosed Memories, Real Evidence)"
+  format_preset: youtube_vlog_16x9
+  width: 1920
+  height: 1080
+  fps: 30.0
+  target_lufs: -14.0
+  music_mood: multi_movement_vault
+  music_bpm: 93.8
+  enable_auto_vo_when_silent: true
+
+roots:
+  full: projects/full_bike_trip_film/01_flat_streams
+  way: projects/wayanad_story_film/01_flat_streams
+  mem: projects/full_bike_trip_film/01_memory_cinema
+
+defaults:
+  frame_rate: 30
+  vo_wpm: 140                # estimator used ONLY when no `pre_synthesize_vo_fn` is supplied
+  vo_lead_in_sec: 0.36       # matches the audio engine's first-clip voice lead-in
+  max_clip_sec: 9.8          # hard ceiling for any single clip's played duration
+  source_guard_sec: 0.06     # never read closer than this to the end of a source file
+  window_guard_sec: 0.0667   # keep this gap (2 frames) between two windows of the same source file
+  hard_floor_sec: 0.25       # a span must always fit vo_dur + this, else compilation fails
+  max_backward_shift_sec: 1.0  # default `expand: forward` may slide an in-point earlier by at most this much
+  stab_min_reduction_pct: 8.0
+  stab_cover_margin_sec: 0.12
+  stab_blacklist:
+    - flowstate_022_16x9.mp4
+    - flowstate_034_16x9.mp4
+    - flowstate_043_16x9.mp4
+
+# Variable post-speech breath by mood — NEVER one uniform robotic gap.
+breath_cushion_sec:
+  banter: 0.38      # banter / cliffhanger: snappy hand-off to the next picture
+  narrative: 0.55   # ordinary narration
+  awe: 0.95         # awe / farewell: let the image and music breathe
+
+# Mapping used when a VO beat declares neither `breath` nor `breath_sec`.
+emotion_breath_default:
+  open_road_euphoria: banter
+  dawn_anticipation: narrative
+  gritty_tired_honesty: narrative
+  hushed_wonder_tension: narrative
+  warm_smiling_gratitude: narrative
+  midnight_campfire_intimacy: awe
+
+# Generated documentary memory cutaways.  Both carry a transparent on-screen disclosure that they are imagined.
+memory_cutaways:
+  render_sec: 9.0
+  police_pip:
+    out_file: mem:mem_v083_01_police_pip.mp4
+    evidence_image: /Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/mem_01_police_evidence_insta360_1798187910938.jpg
+    background: full:trip_20251226_209_front_pov_16x9.mp4
+    bg_in_sec: 12.8
+    header_label: "IMAGINED FLASH · MEMORY RECONSTRUCTION"
+    header_sublabel: "EXHIBIT #360 · POLICE DESK"
+  real_riders_axe:
+    out_file: mem:mem_v083_02_real_riders_axe.mp4
+    plate_image: /Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/mem_real_02_both_riders_axe_pack_dawn_1798191450498.jpg
+    stamp_label: "6:57 AM · MEMORY RECONSTRUCTION"
+    stamp_sublabel: "IMAGINED FLASH · STOVE, TORCHES & ONE AXE"
+
+beats:
+  # =====================================================================================================
+  # COLD OPEN
+  # =====================================================================================================
+  - id: cold_01_only_me
+    src: "full:trip_20251226_209_front_pov_16x9.mp4"
+    in_sec: 0.76
+    out_sec: 5.98
+    role: front_pov
+    audio_mode: dialogue
+    orig: true
+    caption: "Only me! R.I.P. tomorrow — R.I.P., only R.I.P.!"
+    emotion: hushed_wonder_tension
+    grade: twilight_astro_indigo
+    music: infraction_distant_cinematic_drone
+    whats: "12:15 AM Poondi mountain camp: a heartbroken stranger grabs Vishnu's Insta360 beside the fairy-lit railing"
+    subjects: [person]
+
+  - id: cold_02_whip_trim
+    src: "full:trip_20251226_209_rear_selfie_16x9.mp4"
+    in_sec: 8.00
+    out_sec: 10.40                    # OpenCV-checked: a person is in frame 8.0-10.4 s; from 10.5 s the lens only sees the empty fairy-lit railing
+    role: rear_selfie
+    audio_mode: cinematic_ambient     # never a muted vacuum
+    vo: "Wait... this drunk stranger wanted to film his breakdown on my camera... all I could picture was my Insta360 locked in a police station!"
+    vo_span: 2
+    breath: banter
+    emotion: gritty_tired_honesty     # wry midnight disbelief, NOT open_road_euphoria
+    grade: twilight_astro_indigo
+    music: infraction_distant_cinematic_drone
+    whats: "Rear lens of the same Insta360 at the Poondi camp: strangers and tents under the fairy-lit railing while the stranger waves the camera around"
+    subjects: [person]
+    expand: forward_only            # the 8.0 s in-point skips the rear lens' tree/sky sweep (5.9-7.7 s) — never slide it earlier
+    window_limits: [8.0, 10.4]      # never linger on the empty railing — the police cutaway carries the second half of the VO
+
+  - id: cold_03_police_memory
+    src: "mem:mem_v083_01_police_pip.mp4"
+    generated: police_pip
+    in_sec: 0.0
+    out_sec: 5.6
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: gritty_tired_honesty
+    grade: twilight_astro_indigo
+    music: infraction_distant_cinematic_drone
+    whats: "IMAGINED FLASH · MEMORY RECONSTRUCTION: Vishnu's dark-comedy police-desk fantasy over blurred real #209 night camp"
+    subjects: [evidence bag]    # what the sharp inset clearly shows: the Insta360 sealed in a police evidence bag
+
+  - id: cold_04_checkpost
+    src: "full:trip_20251223_129_sub02_front_pov_16x9.mp4"
+    in_sec: 0.36
+    out_sec: 7.00
+    role: front_pov
+    audio_mode: dialogue
+    orig: true
+    audio_pre_lap_sec: 0.33           # J-cut (compiler clamps to in_sec when the source has less lead-in)
+    caption: "Go slow on this road — wild elephants cross in many places."
+    emotion: hushed_wonder_tension
+    grade: twilight_astro_indigo
+    music: infraction_distant_cinematic_drone
+    whats: "Night police check-post board beside the forest road while the officer (off-camera) warns the riders that wild elephants cross in many places"
+    subjects: [road]
+
+  - id: cold_05_wild_elephant
+    src: "way:flowstate_042_16x9.mp4"
+    in_sec: 18.20
+    out_sec: 21.60
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: hushed_wonder_tension
+    grade: forest_reserve_emerald
+    music: infraction_distant_cinematic_drone
+    vfx: horizon_tracked_pin_callout
+    vfx_params:
+      label: "WILD ELEPHANT | ROADSIDE"
+      sublabel: "BANDIPUR TIGER RESERVE"
+      anchor_xy: [0.61, 0.52]
+    transition_out: xfade_fade
+    transition_dur_sec: 0.35
+    whats: "Hard smash-cut: the ACTUAL wild Bandipur elephant stands beside the forest road"
+    subjects: [elephant, road]
+    lock_duration: true
+
+  - id: cold_06_chechi_tease
+    src: "way:fs_a_33e0007cec_rear_selfie_s00_16x9.mp4"
+    in_sec: 1.0
+    out_sec: 7.0
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "Yet out here, strangers treated us like their own sons — eyes filling with tears when we left..."
+    breath: banter
+    emotion: warm_smiling_gratitude
+    grade: morning_kodak_warmth
+    music: infraction_distant_cinematic_drone
+    whats: "Ente Kada, the blue-shuttered Wayanad shop, with its owner smiling out front (tease of the strangers' welcome — NOT the final hug)"
+    subjects: [building]
+    expand: forward
+    window_limits: [0.0, 12.0]
+
+  - id: cold_07_poondi_terraces
+    src: "full:trip_20251225_182_rear_selfie_16x9.mp4"
+    in_sec: 0.30
+    out_sec: 5.60
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "...until a mountain village looking straight out of Bali made us tear up our whole map. Five summits. Zero bookings. And one ridiculous axe."
+    vo_span: 2
+    breath: banter
+    emotion: open_road_euphoria
+    grade: forest_reserve_emerald
+    music: infraction_distant_cinematic_drone
+    whats: "Poondi's Bali-like emerald stepped terraces under a blue sky"
+    subjects: [hills]
+    expand: forward
+
+  - id: cold_08_poondi_village
+    src: "full:trip_20251225_181_rear_selfie_16x9.mp4"
+    in_sec: 1.00
+    out_sec: 6.40
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    emotion: open_road_euphoria
+    grade: forest_reserve_emerald
+    music: infraction_distant_cinematic_drone
+    transition_out: xfade_fade
+    transition_dur_sec: 0.40
+    whats: "Second sweeping angle of Poondi's Bali-like emerald stepped terraces"
+    subjects: [hills]
+    expand: backward
+
+  - id: cold_09_hero_title
+    src: "full:trip_20251222_099_front_pov_16x9.mp4"
+    in_sec: 1.20
+    out_sec: 6.20
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: open_road_euphoria
+    grade: dawn_highway_gold
+    music: "swell:infraction_never_alone_indie_folk"
+    vfx: depth_title_behind_subject
+    vfx_params:
+      title: "FIVE SUMMITS"
+      subtitle: "ZERO PLANS | ONE AXE | EIGHT DAYS IN THE WILD"
+    transition_out: xfade_fade
+    transition_dur_sec: 0.40
+    whats: "2.5D hero title FIVE SUMMITS behind a sunlit mountain ridge"
+    subjects: [hills]
+    lock_duration: true
+
+  # =====================================================================================================
+  # CHAPTER 1 — 6:57 AM LAUNCH, AXE PACK & BANDIPUR WILD ELEPHANT
+  # =====================================================================================================
+  - id: ch1_10_topo_route_card
+    src: "way:flowstate_019_16x9.mp4"
+    in_sec: 0.0
+    out_sec: 5.4
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "So how did two clueless guys with an axe end up there? It started at six fifty-seven one cold morning out of Bengaluru — zero hotel bookings, five mountain ranges ahead."
+    vo_span: 2
+    breath: narrative
+    emotion: dawn_anticipation
+    grade: dawn_highway_gold
+    music: infraction_never_alone_indie_folk
+    vfx: route_elevation_map_card
+    vfx_params:
+      chapter: "CHAPTER 1 | OVERPACKED INTO WAYANAD"
+      subtitle: "BENGALURU (920M) -> BANDIPUR (950M) -> WAYANAD CLIFF (1,200M)"
+      stat_note: "ZERO (1 AXE)"
+      waypoints:
+        - {name: BENGALURU, elev_m: 920, km: 0, xy: [0.78, 0.24]}
+        - {name: MYSORE, elev_m: 763, km: 145, xy: [0.54, 0.44]}
+        - {name: BANDIPUR, elev_m: 950, km: 225, xy: [0.43, 0.62]}
+        - {name: WAYANAD CLIFF, elev_m: 1200, km: 285, xy: [0.24, 0.74]}
+      active_end_idx: 3
+    whats: "Animated dark-topographic Western Ghats route and elevation profile card"
+    subjects: []
+    expand: forward
+
+  - id: ch1_11_dawn_launch
+    src: "way:flowstate_024_16x9.mp4"
+    in_sec: 1.0
+    out_sec: 8.0
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: dawn_anticipation
+    grade: dawn_highway_gold
+    music: infraction_never_alone_indie_folk
+    vfx: depth_kinetic_split_callout
+    vfx_params:
+      eyebrow: "6:57 AM"
+      headline: "BENGALURU DAWN LAUNCH"
+    whats: "6:57 AM dawn motorcycle launch out of Bengaluru"
+    subjects: [road]
+    expand: forward
+
+  - id: ch1_12_axe_memory
+    src: "mem:mem_v083_02_real_riders_axe.mp4"
+    generated: real_riders_axe
+    in_sec: 0.0
+    out_sec: 5.2
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "Zero bookings meant hauling our own home — a stove, torches, camp lights, even an axe! In our heads we were wild survival pros... though reality had funnier plans."
+    vo_span: 2
+    breath: banter
+    emotion: open_road_euphoria
+    grade: dawn_highway_gold
+    music: infraction_never_alone_indie_folk
+    whats: "6:57 AM · MEMORY RECONSTRUCTION: both riders in blue jackets beside the white Himalayan 450 loaded with stove, torches and one axe"
+    subjects: [motorcycle]
+
+  - id: ch1_13_real_riders_wide
+    src: "way:flowstate_043_16x9.mp4"
+    in_sec: 39.50
+    out_sec: 45.80
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: open_road_euphoria
+    grade: dawn_highway_gold
+    music: infraction_never_alone_indie_folk
+    whats: "Crisp full-frame wide shot: both riders in matching blue jackets on the white Himalayan 450 with black saddlebags"
+    subjects: [motorcycle, rider]
+    expand: forward
+
+  - id: ch1_14_highway_bar_1
+    src: "way:flowstate_023_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 4.567                    # 77 frames = 1 bar @ 93.8 BPM
+    role: front_pov
+    audio_mode: cinematic_ambient
+    grade: dawn_highway_gold
+    music: infraction_never_alone_indie_folk
+    whats: "Smooth morning highway cruise, one bar of music"
+    subjects: [road]
+    lock_duration: true
+
+  - id: ch1_15_highway_bar_2
+    src: "way:flowstate_031_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 4.567                    # 77 frames = 1 bar @ 93.8 BPM
+    role: front_pov
+    audio_mode: cinematic_ambient
+    grade: dawn_highway_gold
+    music: infraction_never_alone_indie_folk
+    whats: "Second smooth highway cruise, one bar of music"
+    subjects: [road]
+    lock_duration: true
+
+  - id: ch1_16_mysore_bridge
+    src: "way:flowstate_034b_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 7.8
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Over smooth Mysore river bridges, an axe felt hilarious... until past Gundlupet a teak canopy swallowed the sun — the gates of Bandipur Tiger Reserve."
+    vo_span: 2
+    breath: narrative
+    emotion: dawn_anticipation
+    grade: dawn_highway_gold
+    music: infraction_never_alone_indie_folk
+    whats: "Crossing a sunlit Karnataka river bridge toward Bandipur"
+    subjects: [road]
+    expand: forward
+
+  - id: ch1_17_bandipur_dossier
+    src: "way:flowstate_036_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 8.6
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: dawn_anticipation
+    grade: forest_reserve_emerald
+    music: infraction_never_alone_indie_folk
+    vfx: location_dossier_hud_card
+    vfx_params:
+      title: "BANDIPUR TIGER RESERVE"
+      weather: "950 M | NILGIRI BIOSPHERE"
+      history: "EST. 1931 MYSORE WILDLIFE SANCTUARY"
+      specialty: "ASIA'S LARGEST WILD ELEPHANT CORRIDOR"
+    transition_out: breath_silence_cut
+    whats: "Entering the Bandipur forest corridor with the dossier HUD"
+    subjects: [road]
+    expand: forward
+
+  - id: ch1_18_bandipur_silent_approach
+    src: "way:flowstate_036_16x9.mp4"
+    in_sec: 14.00
+    out_sec: 20.20
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Inside a tiger reserve, you don't own the road. Everything went dead quiet... and right off the forest tarmac, a massive wild tusker stepped out of the bamboo."
+    vo_span: 2
+    breath: awe
+    emotion: hushed_wonder_tension
+    grade: forest_reserve_emerald
+    music: "off"
+    whats: "Silent bamboo approach deep inside Bandipur Tiger Reserve"
+    subjects: [road, trees]
+    expand: forward
+
+  - id: ch1_19_bandipur_elephant_payoff
+    src: "way:flowstate_042_16x9.mp4"
+    in_sec: 12.60
+    out_sec: 17.60
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: hushed_wonder_tension
+    grade: forest_reserve_emerald
+    music: "off"
+    whats: "The ACTUAL wild elephant stands beside the road in Bandipur silence"
+    subjects: [elephant, road]
+    expand: forward
+
+  - id: ch1_20_wayanad_border
+    src: "way:flowstate_047_16x9.mp4"
+    in_sec: 1.50
+    out_sec: 7.10
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Pure goosebumps... yet thirty minutes across the Wayanad border, reality slapped us hard."
+    breath: narrative
+    emotion: hushed_wonder_tension
+    grade: forest_reserve_emerald
+    music: "off"
+    whats: "Gliding under dappled Bandipur-Wayanad border forest canopy"
+    subjects: [trees]
+    expand: forward
+
+  - id: ch1_21_bus_stop_recap
+    src: "full:trip_20251222_071_sub00_busstop_flowstate_16x9.mp4"
+    in_sec: 2.10
+    out_sec: 8.15
+    role: front_pov
+    audio_mode: dialogue
+    orig: true
+    audio_pre_lap_sec: 0.35           # J-cut under the border clip
+    caption: "First we found a bus stop because nothing was planned. We didn't know where to go after reaching."
+    emotion: gritty_tired_honesty
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    whats: "Vishnu's live bus-stop recap of arriving in Wayanad with no plan"
+    subjects: [trees, person]
+
+  # =====================================================================================================
+  # ACT II — EXHAUSTED SEARCH, 5:15 PM TEMPLE DREAD, RS. 500 CLIFF, CAMPFIRE & NYLON-TENT WIND
+  # =====================================================================================================
+  - id: act2_22_search_road
+    src: "way:flowstate_055_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 7.2
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Seven straight hours in the saddle had drained us dry. For two hours we hunted empty roadsides for tent space — nothing. Finally a local pointed up a hill, so we inhaled Chechi's hot parotta and raced the fading sun."
+    vo_span: 3
+    breath: narrative
+    emotion: gritty_tired_honesty
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    whats: "Riding Wayanad hillside roads hunting tent space"
+    subjects: [road]
+    expand: forward
+
+  - id: act2_23_empty_roadside
+    src: "way:fs_a_231ee9f8cd_front_pov_s00_16x9.mp4"
+    in_sec: 12.5
+    out_sec: 17.7
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: gritty_tired_honesty
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    whats: "Another empty roadside with no space for a tent"
+    subjects: [road]
+    expand: forward
+    window_limits: [12.0, 19.2]
+
+  - id: act2_24_hot_parotta_lunch
+    src: "full:trip_20251222_082_sub00_front_pov_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 7.5
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: warm_smiling_gratitude
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    transition_out: xfade_fade
+    transition_dur_sec: 0.40
+    whats: "Flaky hot Kerala parotta served by Chechi at her roadside table"
+    subjects: [person]
+    expand: forward
+
+  - id: act2_25_lone_temple_a
+    src: "full:trip_20251221_054_sub00_rear_selfie_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 8.0
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "We thought the struggle was over... until five o'clock, when the road ended at a lone forest temple — and its caretaker warned us of wild tigers and boars above."
+    vo_span: 2
+    breath: narrative
+    emotion: hushed_wonder_tension
+    grade: twilight_dusk_dread
+    music: infraction_distant_cinematic_drone
+    whats: "5:00 PM: the forward forest road climbs toward the last building on the mountain"
+    subjects: [road, trees]
+    expand: forward
+
+  - id: act2_26_lone_temple_b
+    src: "full:trip_20251221_054_sub02_rear_selfie_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 8.2
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    emotion: hushed_wonder_tension
+    grade: twilight_dusk_dread
+    music: infraction_distant_cinematic_drone
+    whats: "The forest lane toward the lone temple as twilight shadows lengthen, a red car parked at the bend"
+    subjects: [road, trees]
+    expand: forward
+
+  - id: act2_27_locked_house_trail_a
+    src: "full:trip_20251221_054_sub03_rear_selfie_16x9.mp4"
+    in_sec: 0.2
+    out_sec: 6.5
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "Still stubborn, I walked ahead alone. Complete forest silence. Locked empty houses along the trail... suddenly my tired brain started spinning horror stories — panic hit, and I sprinted straight back down!"
+    vo_span: 2
+    breath: narrative
+    emotion: hushed_wonder_tension
+    grade: twilight_dusk_dread
+    music: "off"
+    whats: "5:15 PM: lonely forest lane at dusk with a small white house glimpsed among the trees, no helmets in frame"
+    subjects: [road, trees]
+    expand: forward
+
+  - id: act2_28_locked_house_trail_b
+    src: "full:trip_20251221_054_sub01_rear_selfie_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 7.8
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    emotion: hushed_wonder_tension
+    grade: twilight_dusk_dread
+    music: "off"
+    whats: "Darkening forest trail beyond the empty houses, one distant car far ahead"
+    subjects: [road, trees]
+    expand: forward
+
+  - id: act2_29_stranded_a
+    src: "way:flowstate_057_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 7.5
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Running back down only trapped us worse. A resort guy kept us waiting till five forty-five, then refused to watch our bike. Eight hours of riding — nowhere to sleep."
+    vo_span: 2
+    breath: narrative
+    emotion: gritty_tired_honesty
+    grade: twilight_dusk_dread
+    music: scott_buckley_signal_to_noise_nomelody
+    whats: "5:45 PM: rolling up to the hillside resort gate in fading twilight"
+    subjects: [road, trees]
+    expand: forward
+
+  - id: act2_30_stranded_b
+    src: "full:trip_20251221_056_sub00_front_pov_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 7.8
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: gritty_tired_honesty
+    grade: twilight_dusk_dread
+    music: scott_buckley_signal_to_noise_nomelody
+    whats: "Dark shaded trees at dusk — no tent shown yet"
+    subjects: [trees]
+    expand: forward
+
+  - id: act2_31_rs500_offer
+    src: "full:trip_20251221_056_sub00_rear_selfie_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 6.8
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "At the last second, the caretaker offered a tent spot inside his compound for five hundred rupees. Honestly, something about the place sounded strange — but we had no options left."
+    vo_span: 2
+    breath: narrative
+    emotion: gritty_tired_honesty
+    grade: morning_kodak_warmth
+    music: scott_buckley_signal_to_noise_nomelody
+    whats: "Standing exhausted beside the bike as dusk settles; the last-minute offer arrives"
+    subjects: [person]
+    expand: forward
+
+  - id: act2_32_rs500_cliff_compound
+    src: "full:trip_20251221_056_sub02_rear_selfie_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 7.8
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    emotion: gritty_tired_honesty
+    grade: morning_kodak_warmth
+    music: scott_buckley_signal_to_noise_nomelody
+    vfx: location_dossier_hud_card
+    vfx_params:
+      title: "WAYANAD CLIFF COMPOUND"
+      weather: "1,200 M | 5:50 PM TWILIGHT"
+      history: "RS. 500 LAST-MINUTE TENT LIFELINE"
+      specialty: "900M DROP OVER KALPETTA VALLEY"
+    whats: "The clifftop compound ledge overlooking pink twilight mist"
+    subjects: [person]
+    expand: forward
+
+  - id: act2_33_tent_staking_gem
+    src: "full:trip_20251221_058_sub00_rear_selfie_16x9.mp4"
+    in_sec: 1.60
+    out_sec: 5.25
+    role: rear_selfie
+    audio_mode: dialogue
+    orig: true
+    audio_pre_lap_sec: 0.30
+    caption: "No wind right now — so stake every corner secure!"
+    emotion: gritty_tired_honesty
+    grade: morning_kodak_warmth
+    music: scott_buckley_signal_to_noise_nomelody
+    whats: "Both riders beside their tent on the windy cliff edge, staking it down before nightfall"
+    subjects: [person, tent]
+
+  - id: act2_34_sea_of_stars
+    src: "full:trip_20251221_066_sub00_rear_selfie_16x9.mp4"
+    in_sec: 3.2
+    out_sec: 8.8
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "...yet the moment night fell, that view erased every doubt. Valley lights glittered across the whole horizon below, like stars wrapped around our tent."
+    vo_span: 2
+    breath: awe
+    emotion: hushed_wonder_tension
+    grade: campfire_night_sparkle
+    music: "swell:scott_buckley_the_distant_sun"
+    vfx: starlight_bokeh_parallax_title
+    vfx_params:
+      title: "SEA OF STARS"
+      eyebrow: "10°C NIGHT | WAYANAD CLIFF EDGE"
+    whats: "Cliff-edge night with pinpoint valley lights stretched across the dark horizon"
+    subjects: [fire]
+    expand: forward
+
+  - id: act2_35_firelit_face_stars
+    src: "full:trip_20251221_065_sub00_front_pov_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 7.0
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: hushed_wonder_tension
+    grade: campfire_night_sparkle
+    music: "swell:scott_buckley_the_distant_sun"
+    whats: "Vishnu's firelit face with glittering valley lights across the dark horizon behind him"
+    subjects: [person]
+    expand: forward
+
+  - id: act2_36_campfire_pit
+    src: "full:trip_20251221_065_sub01_rear_selfie_16x9.mp4"
+    in_sec: 0.4
+    out_sec: 5.8
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "For an hour around our tiny campfire we traded stupid stories under that sea of lights — thinking we had finally made it."
+    vo_span: 2
+    breath: awe
+    emotion: midnight_campfire_intimacy
+    grade: twilight_astro_indigo
+    music: scott_buckley_the_distant_sun
+    whats: "A roaring orange campfire pit"
+    subjects: [fire]
+    expand: forward
+
+  - id: act2_37_campfire_riders
+    src: "full:trip_20251221_064_sub00_front_pov_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 7.0
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: midnight_campfire_intimacy
+    grade: campfire_night_sparkle
+    music: scott_buckley_the_distant_sun
+    transition_out: breath_silence_cut
+    whats: "Both riders sitting warmly lit by the campfire glow"
+    subjects: [person]
+    expand: forward
+
+  - id: act2_38_tent_wall_wind
+    src: "full:fs_a_6032a4e619_rear_selfie_s00_16x9.mp4"
+    in_sec: 0.3
+    out_sec: 5.8                      # clip 068 filmed INSIDE the zipped tent (OpenCV-checked): nylon wall, zipper seam and lamp; black from 6.5 s
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "Then past midnight, fierce wind slammed the cliff and strange noises rustled right outside our nylon wall... frozen stiff inside, neither of us dared unzip the tent — somehow, from sheer exhaustion, we fell asleep."
+    vo_span: 3
+    breath: narrative
+    emotion: hushed_wonder_tension
+    grade: campfire_night_sparkle
+    music: "off"
+    whats: "Inside the zipped tent: lamp-lit nylon wall and zipper seam while the wind shakes it (no campfire, no people outside)"
+    subjects: [tent]
+    expand: forward_only
+    window_limits: [0.0, 6.2]
+
+  - id: act2_38b_inside_tent_lamp
+    src: "full:fs_a_6032a4e619_rear_right_s00_16x9.mp4"
+    in_sec: 8.8
+    out_sec: 14.0                     # same recording's third lens (OpenCV-checked): lamp-lit nylon tent interior; nothing outside the wall
+    role: rear_right
+    audio_mode: cinematic_ambient
+    emotion: hushed_wonder_tension
+    grade: campfire_night_sparkle
+    music: "off"
+    whats: "Lamp-lit interior of the zipped tent: nylon wall, gear and a glowing lantern while the wind shakes it"
+    subjects: [tent]
+    expand: forward_only
+    window_limits: [8.5, 16.0]
+
+  - id: act2_39_dark_windy_valley
+    src: "full:trip_20251221_064_sub00_rear_selfie_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 8.2
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    emotion: hushed_wonder_tension
+    grade: campfire_night_sparkle
+    music: "off"
+    transition_out: xfade_fade
+    transition_dur_sec: 0.85          # night-to-dawn dissolve
+    whats: "Dark windy trees and valley outside the tent"
+    subjects: [trees]
+    expand: forward
+
+  # =====================================================================================================
+  # CHAPTER 2 — GOLDEN SUNRISE, GUILT MAGGI, CHECHI'S TRIBUTE & THE CH.3-5 CLIFFHANGER
+  # =====================================================================================================
+  - id: ch2_40_golden_sunrise
+    src: "way:fs_a_781ddde5ef_rear_selfie_s00_16x9.mp4"
+    in_sec: 1.2
+    out_sec: 9.4
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    vo: "Surviving that night made six forty-five morning feel unreal — golden sunrise spilling across a whole sea of white mist."
+    breath: narrative
+    emotion: dawn_anticipation
+    grade: dawn_highway_gold
+    music: infraction_the_farmer_acoustic_folk
+    vfx: depth_kinetic_split_callout
+    vfx_params:
+      eyebrow: "6:45 AM"
+      headline: "WAYANAD SUNRISE RELIEF"
+    whats: "True golden sunrise over misty Wayanad ridges and the campsite"
+    subjects: [sky, tent]
+    expand: forward
+
+  - id: ch2_41_maggi_stove
+    src: "full:trip_20251222_077_sub01_front_pov_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 7.0
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Staring at our giant bag in the sun, we cooked morning Maggi purely out of guilt — just to justify dragging that ridiculous stove and axe all the way from Bengaluru!"
+    vo_span: 2
+    breath: banter
+    emotion: open_road_euphoria
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    whats: "Lighting the pocket stove outside the tent"
+    subjects: [person, stove]
+    expand: forward
+
+  - id: ch2_42_maggi_cooking
+    src: "full:trip_20251222_077_sub02_front_pov_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 7.0
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: open_road_euphoria
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    whats: "Both riders crouched over steaming Maggi"
+    subjects: [person, stove]
+    expand: forward
+
+  - id: ch2_43_hotel_rule_grin
+    src: "way:fs_a_781ddde5ef_front_pov_s00_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 7.2
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Over those noodles, we made a permanent rule: wild camping is brutal work. Unless someone hands us a safe spot — pay for a room!"
+    vo_span: 2
+    breath: narrative
+    emotion: warm_smiling_gratitude
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    whats: "Vishnu at the morning campsite, close to the lens as he talks over the noodles"
+    subjects: [person]
+    expand: forward
+
+  - id: ch2_44_hotel_rule_hillside
+    src: "full:trip_20251222_077_sub00_rear_selfie_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 6.8
+    role: rear_selfie
+    audio_mode: cinematic_ambient
+    emotion: warm_smiling_gratitude
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    whats: "Sunlit morning hillside clearing with dry grass and trees"
+    subjects: [hills]
+    transition_out: xfade_fade        # dissolve out of the warm hillside into the cool blue shutter wall (hard cut = 24-point white-balance jump)
+    transition_dur_sec: 0.4
+    expand: forward
+
+  - id: ch2_45_thanking_chechi
+    src: "way:fs_a_beab9e062c_front_pov_s00_16x9.mp4"
+    in_sec: 1.5
+    out_sec: 7.5
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Before climbing toward Ooty, there was one person we had to thank properly — Chechi. Working tirelessly every day, she told us she always dreamed of traveling freely like us."
+    vo_span: 2
+    breath: narrative
+    emotion: warm_smiling_gratitude
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    vfx: subject_pop_freeze_cutout
+    vfx_params:
+      title: "CHECHI'S SHOP"
+      subtitle: "SERVED WITH MOTHERLY LOVE"
+      freeze_at_frac: 0.35
+      hold_sec: 1.15
+    whats: "Warm breakfast table at Chechi's blue-shuttered shop while the riders thank her"
+    subjects: [person]
+    expand: forward
+    window_limits: [1.0, 9.0]
+
+  - id: ch2_46_breakfast_table
+    src: "full:trip_20251222_082_sub01_front_pov_16x9.mp4"
+    in_sec: 0.4
+    out_sec: 6.8
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: warm_smiling_gratitude
+    grade: morning_kodak_warmth
+    music: infraction_the_farmer_acoustic_folk
+    transition_out: xfade_fade
+    transition_dur_sec: 0.45
+    whats: "Riders listening warmly at her breakfast table"
+    subjects: [person]
+    expand: both
+
+  - id: ch2_47_unspoken_dreams
+    src: "way:fs_a_8928943247_front_pov_s00_16x9.mp4"
+    in_sec: 18.5
+    out_sec: 27.2
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Her unspoken dreams shone in her eyes — she looked at us like her own sons."
+    breath: narrative
+    emotion: hushed_wonder_tension
+    grade: morning_kodak_warmth
+    music: "swell:scott_buckley_the_distant_sun"
+    whats: "Chechi's real face and eyes at her shop while the narration turns to her unspoken dreams"
+    subjects: [woman, person]
+    expand: both
+    window_limits: [17.5, 30.0]
+
+  - id: ch2_48_teary_farewell_a
+    src: "way:fs_a_8928943247_front_pov_s00_16x9.mp4"
+    in_sec: 34.5
+    out_sec: 41.8
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "When we geared up to leave, Chechi's eyes filled with tears. Even today we still message her — because it was never just food... it was pure love."
+    vo_span: 2
+    breath_sec: 1.35                  # +1.35 s post-VO music breath on the farewell
+    emotion: warm_smiling_gratitude
+    grade: morning_kodak_warmth
+    music: scott_buckley_the_distant_sun
+    whats: "Chechi's real farewell embrace as the riders gear up"
+    subjects: [woman, person]
+    expand: forward
+
+  - id: ch2_49_teary_farewell_b
+    src: "way:fs_a_33e0007cec_front_pov_s00_16x9.mp4"
+    in_sec: 1.0
+    out_sec: 7.2
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: warm_smiling_gratitude
+    grade: morning_kodak_warmth
+    music: scott_buckley_the_distant_sun
+    transition_out: xfade_fade
+    transition_dur_sec: 0.75
+    whats: "Riders gearing up outside her shop as the narration says they still message her"
+    subjects: [person]
+    expand: forward
+
+  # ---- Rapid-fire Ch.3-5 cliffhanger montage (replaces the grazing sheep) ----
+  - id: ch2_50_leaving_wayanad_tea_road
+    src: "full:trip_20251222_085_front_pov_16x9.mp4"
+    in_sec: 2.0
+    out_sec: 5.2
+    role: front_pov
+    audio_mode: cinematic_ambient
+    vo: "Carrying her blessing out of Wayanad, we thought the wildest part was behind us — wrong. Next up: freezing Ooty mountain fog, a private Kinnakorai village that barred us at the gate, and deep forest hairpins covered in fresh, steaming elephant dung."
+    vo_span: 5
+    breath: banter
+    emotion: open_road_euphoria
+    grade: forest_reserve_emerald
+    music: scott_buckley_undertow
+    whats: "Leaving Wayanad along the tea road"
+    subjects: [road]
+    expand: forward
+
+  - id: ch2_51_misty_nilgiri_drop
+    src: "full:trip_20251223_126_front_pov_16x9.mp4"
+    in_sec: 3.0
+    out_sec: 6.2
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: open_road_euphoria
+    grade: forest_reserve_emerald
+    music: scott_buckley_undertow
+    whats: "Misty Nilgiri mountain drop"
+    subjects: [road, hills]
+    expand: forward
+
+  - id: ch2_52_kinnakorai_village_trail
+    src: "full:trip_20251223_125_sub00_front_pov_16x9.mp4"
+    in_sec: 3.5
+    out_sec: 6.7
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: open_road_euphoria
+    grade: forest_reserve_emerald
+    music: scott_buckley_undertow
+    whats: "Remote Kinnakorai stone-walled village tea trail"
+    subjects: [road]
+    expand: forward
+
+  - id: ch2_53_yellow_chevron_hairpin
+    src: "full:trip_20251223_127_front_pov_16x9.mp4"
+    in_sec: 3.5
+    out_sec: 6.7
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: open_road_euphoria
+    grade: forest_reserve_emerald
+    music: scott_buckley_undertow
+    whats: "Sharp yellow-chevron mountain hairpin"
+    subjects: [road]
+    expand: forward
+
+  - id: ch2_54_twilight_forest_hairpin
+    src: "full:trip_20251223_128_sub00_front_pov_16x9.mp4"
+    in_sec: 3.0
+    out_sec: 6.8
+    role: front_pov
+    audio_mode: cinematic_ambient
+    emotion: open_road_euphoria
+    grade: forest_reserve_emerald
+    music: scott_buckley_undertow
+    whats: "Deep twilight forest hairpin descent"
+    subjects: [road, trees]
+    expand: forward

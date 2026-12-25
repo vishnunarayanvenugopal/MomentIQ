@@ -51,25 +51,80 @@ def circular_yaw_distance(yaw_a: float, yaw_b: float) -> float:
     return min(diff, 360.0 - diff)
 
 
+def estimate_horizon_roll_deg(frame_bgr: np.ndarray) -> float:
+    """Estimate dominant horizon/structural roll tilt (degrees in `[-45, 45]`) via Hough line orientation histogram."""
+    gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+    edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 45, 135)
+    lines = cv2.HoughLinesP(edges, 1, np.pi / 180.0, threshold=42, minLineLength=40, maxLineGap=10)
+    if lines is None or len(lines) == 0:
+        return 0.0
+    angles: list[float] = []
+    weights: list[float] = []
+    for ln in np.asarray(lines).reshape(-1, 4):
+        dx = float(ln[2] - ln[0])
+        dy = float(ln[3] - ln[1])
+        length = math.hypot(dx, dy)
+        if length < 35.0:
+            continue
+        ang = math.degrees(math.atan2(dy, dx))
+        if -42.0 <= ang <= 42.0:
+            angles.append(ang)
+            weights.append(length)
+    if not angles:
+        return 0.0
+    order = np.argsort(angles)
+    sorted_a = np.array(angles)[order]
+    sorted_w = np.array(weights)[order]
+    cum = np.cumsum(sorted_w) / max(1e-6, float(np.sum(sorted_w)))
+    med = float(sorted_a[min(len(sorted_a) - 1, int(np.searchsorted(cum, 0.5)))])
+    return round(med, 2)
+
+
 def score_frame_bgr(
     frame_bgr: np.ndarray,
     seam_penalty: float = 0.0,
     role_prior: float = 0.0,
 ) -> dict[str, float]:
-    """Deterministic local CV quality & visual interest scorer ($0 token cost)."""
+    """Semantic-aware local CV quality & salience scorer ($0 token cost).
+
+    v0.8 Upgrade:
+    - Penalizes close gravel/wall/wire-mesh high-Laplacian false positives (high uniform edge density with zero sky/faces)
+      that previously beat open Bali terraces (`#182`) or campfire people (`#201`).
+    - Rewards visible human skin/faces & open sky-to-landscape depth gradient so lens-flipped Insta360 clips
+      (`#083` Chechi on 0° lens, `#182` terraces on 180° lens) rank the true subject angle #1!
+    """
+    h, w = frame_bgr.shape[:2]
     gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
     hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
 
-    # 1. Obstruction / darkness check: fraction of pixels that are not near-black or blown-out
+    # 1. Obstruction / darkness check
     valid_luma = np.mean((gray > 18) & (gray < 248))
     std_luma = float(np.std(gray))
-    # Solid uniform block (e.g. lens cap / flat dark mount) has very low std_luma
     contrast_factor = min(std_luma / 32.0, 1.0)
     unobstructed = float(np.clip(0.55 * valid_luma + 0.45 * contrast_factor, 0.0, 1.0))
 
-    # 2. Sharpness via Laplacian variance
+    # 2. Sharpness via Laplacian variance — capped smoothly so close gravel/wire mesh (`lap > 3000`) doesn't dominate!
     lap_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     sharpness = float(np.clip(lap_var / 250.0, 0.0, 1.0))
+    upper_gray = gray[: max(8, int(h * 0.36)), :]
+    lower_gray = gray[int(h * 0.52) :, :]
+    has_sky_horizon_depth = float(upper_gray.mean()) > float(lower_gray.mean()) * 1.15 and float(upper_gray.std()) < 58.0
+
+    # Detect human face/warm-subject presence (YCrCb skin clusters in upper/mid frame)
+    ycrcb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2YCrCb)
+    skin_mid = ycrcb[int(h * 0.08) : int(h * 0.82), int(w * 0.12) : int(w * 0.88)]
+    skin_frac = float(
+        ((skin_mid[:, :, 1] >= 135) & (skin_mid[:, :, 1] <= 177) & (skin_mid[:, :, 2] >= 86) & (skin_mid[:, :, 2] <= 127)).mean()
+    )
+    human_or_horizon_bonus = 0.0
+    if valid_luma >= 0.48:
+        if 0.015 <= skin_frac <= 0.38:
+            human_or_horizon_bonus += 0.10
+        if has_sky_horizon_depth:
+            human_or_horizon_bonus += 0.06
+    # Close flat wall / gravel / wire-mesh penalty: extreme high-frequency texture across top+bottom with no horizon or faces
+    if lap_var > 1800.0 and not has_sky_horizon_depth and skin_frac < 0.012:
+        human_or_horizon_bonus -= 0.11
 
     # 3. Visual richness / color & luminance entropy
     hist_h = cv2.calcHist([hsv], [0], None, [18], [0, 180]).flatten()
@@ -85,7 +140,12 @@ def score_frame_bgr(
 
     composite = float(
         np.clip(
-            0.35 * unobstructed + 0.25 * sharpness + 0.30 * color_entropy + 0.10 * seam_clean + role_prior,
+            0.34 * unobstructed
+            + 0.22 * sharpness
+            + 0.30 * color_entropy
+            + 0.10 * seam_clean
+            + role_prior
+            + human_or_horizon_bonus,
             0.0,
             1.0,
         )

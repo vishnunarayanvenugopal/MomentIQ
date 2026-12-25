@@ -439,6 +439,7 @@ class TimelineClip(BaseModel):
     color_grade_preset: Optional[str] = None
     scene_emotion: Optional[str] = None
     music_cue: Optional[str] = None
+    vo_span_clips: int = 1
     expected_visual_subjects: list[str] = Field(default_factory=list)
 
 

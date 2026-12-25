@@ -241,21 +241,38 @@ def transcribe_clip_conversations(
             )
             phrases = _segments_to_phrases(result.get("segments", []) or [], start_sec=start_sec)
 
-            # Bilingual Manglish Recovery: if auto-language chose a non-English token (or yielded 0 ASCII phrases
-            # despite detected segments), re-decode with `language='en'` so mixed camp dialogue is never lost!
+            # Bilingual Regional-Language Semantic Translation (`ml`/`ta`/`hi` -> English):
+            # First run true `task='translate'` so Malayalam/Tamil speech (e.g. Chechi, Kinnakorai villagers,
+            # Poondi midnight crisis) translates into real English meaning rather than phonetic gibberish!
             detected_lang = str(result.get("language", "en") or "en")
             raw_segs = result.get("segments", []) or []
             if (detected_lang != "en" and raw_segs) or (phrases and _ascii_letter_ratio(phrases) < 0.80):
-                en_result = mlx_whisper.transcribe(
-                    str(wav_path),
-                    path_or_hf_repo=model_repo,
-                    language="en",
-                    word_timestamps=False,
-                    condition_on_previous_text=False,
-                )
-                en_phrases = _segments_to_phrases(en_result.get("segments", []) or [], start_sec=start_sec)
-                if en_phrases and _ascii_letter_ratio(en_phrases) >= 0.85:
-                    phrases = en_phrases
+                tr_phrases: list[TranscriptPhrase] = []
+                try:
+                    tr_result = mlx_whisper.transcribe(
+                        str(wav_path),
+                        path_or_hf_repo=model_repo,
+                        task="translate",
+                        word_timestamps=False,
+                        condition_on_previous_text=False,
+                    )
+                    tr_phrases = _segments_to_phrases(tr_result.get("segments", []) or [], start_sec=start_sec)
+                except Exception:  # noqa: BLE001
+                    tr_phrases = []
+
+                if tr_phrases and _ascii_letter_ratio(tr_phrases) >= 0.85:
+                    phrases = tr_phrases
+                else:
+                    en_result = mlx_whisper.transcribe(
+                        str(wav_path),
+                        path_or_hf_repo=model_repo,
+                        language="en",
+                        word_timestamps=False,
+                        condition_on_previous_text=False,
+                    )
+                    en_phrases = _segments_to_phrases(en_result.get("segments", []) or [], start_sec=start_sec)
+                    if en_phrases and _ascii_letter_ratio(en_phrases) >= 0.85:
+                        phrases = en_phrases
         except Exception:  # noqa: BLE001
             return []
         finally:
