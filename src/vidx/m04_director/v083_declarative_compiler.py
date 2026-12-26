@@ -50,7 +50,10 @@ _ALLOWED_BEAT_KEYS = {
     "id", "src", "src_candidates", "in_sec", "out_sec", "role", "audio_mode", "orig", "caption", "vo", "vo_span",
     "breath", "breath_sec", "emotion", "grade", "music", "vfx", "vfx_params", "whats", "subjects", "transition_out",
     "transition_dur_sec", "audio_pre_lap_sec", "expand", "window_limits", "lock_duration", "reuse_of", "generated",
+    # v0.9.1: featured on-location music, synthesized thriller bed, exact quarter-turn correction
+    "native_music", "native_music_fade_sec", "thrill", "rotate_deg",
 }
+THRILL_SFX_KINDS = ("heartbeat_swell",)
 _ALLOWED_CANDIDATE_KEYS = {"src", "in_sec", "out_sec", "require_upright"}
 _EPS = 1e-6
 BREATH_SILENCE_LEAD_IN_SEC = 0.62  # `audio.py` voice lead-in after a `breath_silence_cut`
@@ -749,6 +752,15 @@ def compile_declarative_story_plan_with_report(
             raise DeclarativeStoryError(f"Beat {bid}: `caption` is only valid on live-dialogue beats")
         if raw.get("vo") and orig:
             raise DeclarativeStoryError(f"Beat {bid}: a beat cannot carry both live dialogue and voice-over")
+        native_music = bool(raw.get("native_music", False))
+        if native_music and (orig or raw.get("vo")):
+            raise DeclarativeStoryError(f"Beat {bid}: `native_music` beats carry neither live dialogue nor voice-over (the real music is the audio)")
+        if raw.get("thrill") is not None and str(raw["thrill"]) not in THRILL_SFX_KINDS:
+            raise DeclarativeStoryError(f"Beat {bid}: unknown thrill sfx {raw['thrill']!r} (allowed: {list(THRILL_SFX_KINDS)})")
+        if int(raw.get("rotate_deg", 0) or 0) not in (0, 90, 180, 270):
+            raise DeclarativeStoryError(f"Beat {bid}: rotate_deg must be one of 0/90/180/270")
+        if int(raw.get("rotate_deg", 0) or 0) and (raw.get("vfx") or raw.get("generated")):
+            raise DeclarativeStoryError(f"Beat {bid}: rotate_deg cannot be combined with `vfx` / generated cutaways")
         expand = str(raw.get("expand", "forward"))
         if expand not in ("forward", "forward_only", "backward", "both"):
             raise DeclarativeStoryError(f"Beat {bid}: bad expand {expand!r}")
@@ -770,7 +782,7 @@ def compile_declarative_story_plan_with_report(
             cand = stab_dir / f"{path.stem}_stab.mp4"
             if rec and cand.exists():
                 red = rec.get("reduction_pct", rec.get("trans_reduction_pct"))
-                audio_ok = (not orig) or bool(rec.get("has_audio", True))
+                audio_ok = (not (orig or native_music)) or bool(rec.get("has_audio", True))
                 if red is not None and float(red) >= float(d["stab_min_reduction_pct"]) and audio_ok:
                     beat.stab_path, beat.stab_dur = cand, _probe_duration(cand)
         beats.append(beat)
@@ -789,6 +801,8 @@ def compile_declarative_story_plan_with_report(
                     raise DeclarativeStoryError(f"Beat {b.bid}: vo_span covers {m.bid}, which has its own voice-over")
                 if m.orig:
                     raise DeclarativeStoryError(f"Beat {b.bid}: vo_span covers live-dialogue beat {m.bid}")
+                if m.raw.get("native_music"):
+                    raise DeclarativeStoryError(f"Beat {b.bid}: vo_span covers native-music beat {m.bid}")
         elif b.raw.get("vo_span", 1) not in (1, None):
             raise DeclarativeStoryError(f"Beat {b.bid}: vo_span without vo text")
     _validate_reuse(beats, ids)
@@ -953,6 +967,10 @@ def compile_declarative_story_plan_with_report(
             music_cue=_norm_music(raw.get("music")),
             vo_span_clips=int(raw.get("vo_span", 1) or 1) if vo else 1,
             expected_visual_subjects=[str(s) for s in (raw.get("subjects") or [])],
+            native_music=bool(raw.get("native_music", False)),
+            native_music_fade_sec=round(min(3.0, max(0.4, float(raw.get("native_music_fade_sec", 1.2) or 1.2))), 3),
+            thrill_sfx=(str(raw["thrill"]) if raw.get("thrill") else None),  # type: ignore[arg-type]
+            rotate_deg=int(raw.get("rotate_deg", 0) or 0),  # type: ignore[arg-type]
         )
         clips.append(clip)
 

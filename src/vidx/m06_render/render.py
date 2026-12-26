@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shlex
 import shutil
 import subprocess
@@ -22,6 +23,31 @@ from vidx.core.schemas import CaptionCue, EditPlan, RenderOutput
 from vidx.m06_render.color import NIGHT_PRESETS, build_clip_color_grade_filter, probe_clip_color_metrics
 from vidx.m06_render.vfx import DECLARATIVE_VFX_MODES, ensure_rendered_vfx_clip
 from vidx.m01_ingest.ingest import probe_media
+
+# v0.9.2 4K YouTube master: `VIDX_VIDEO_CODEC=hevc` + `VIDX_VIDEO_BITRATE=40M` select HEVC (VideoToolbox, hvc1 tag, explicit bt709).
+# Unset, the bitrate and encoder attempts are exactly the v0.9.x defaults (h264_videotoolbox, then libx264).
+_BT709_TAGS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"]
+
+
+def video_bitrate_for(w: int, h: int) -> str:
+    env = os.environ.get("VIDX_VIDEO_BITRATE", "").strip()
+    return env or ("12500k" if max(w, h) >= 1920 else "6500k")
+
+
+def video_encoder_attempts(v_bitrate: str) -> list[list[str]]:
+    """Encoder argument sets tried in order until one succeeds."""
+    if os.environ.get("VIDX_VIDEO_CODEC", "h264").strip().lower() == "hevc":
+        return [
+            ["-c:v", "hevc_videotoolbox", "-profile:v", "main", "-b:v", v_bitrate, "-maxrate", "55M", "-bufsize", "80M",
+             "-tag:v", "hvc1", "-pix_fmt", "yuv420p", *_BT709_TAGS],
+            ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-b:v", "50M", "-pix_fmt", "yuv420p", *_BT709_TAGS],
+            ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", *_BT709_TAGS],
+        ]
+    return [
+        ["-c:v", "h264_videotoolbox", "-b:v", v_bitrate, "-pix_fmt", "yuv420p"],
+        ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"],
+    ]
+
 
 XFADE_MAP = {
     "xfade_fade": "fade",
@@ -330,6 +356,11 @@ def _render_caption_overlay_cropped(cue: CaptionCue, width: int, height: int, ou
     return x0, y0
 
 
+# Exact quarter-turn corrections (v0.9.1) for footage whose *pixels* are rotated (no container rotation tag to honour).
+# 180 is lossless; 90/270 swap the axes and are cover-cropped by the scale+crop that follows (a last resort: prefer another angle).
+_ROTATE_PREFIX = {90: "transpose=1,", 180: "hflip,vflip,", 270: "transpose=2,"}
+
+
 def _render_video_slice(
     clips_slice: list,
     cues_slice: list[tuple[CaptionCue, float, float]],
@@ -413,8 +444,9 @@ def _render_video_slice(
             )
         smooth_slowmo = f",minterpolate=fps={fps}:mi_mode=blend" if spd < 0.88 else ""
         regrid = f",fps={fps}" if (abs(spd - 1.0) >= 1e-3 or smooth_slowmo) else ""
+        rot = _ROTATE_PREFIX.get(int(getattr(clip, "rotate_deg", 0) or 0), "") if not graded_inside_vfx else ""
         filter_lines.append(
-            f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos+accurate_rnd+full_chroma_inp,"
+            f"[{i}:v]{rot}scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos+accurate_rnd+full_chroma_inp,"
             f"crop={w}:{h},setsar=1,fps={fps}{color_vfx},format=yuv420p,setpts={pts_expr}{smooth_slowmo}{regrid},"
             f"tpad=stop_mode=clone:stop_duration=0.2,trim=end_frame={n_frames},setpts=PTS-STARTPTS,settb=1/15360[v{i}]"
         )
@@ -468,19 +500,17 @@ def _render_video_slice(
 
     last_err = ""
     used_cmd: list[str] = []
-    for vcodec_args in (
-        ["-c:v", "h264_videotoolbox", "-b:v", v_bitrate, "-pix_fmt", "yuv420p"],
-        ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"],
-    ):
+    for vcodec_args in video_encoder_attempts(v_bitrate):
         cmd = [
             "ffmpeg",
+            "-nostdin",
             "-y",
             *inputs,
             "-filter_complex_script",
             str(filter_path),
             "-map",
             final_v_label,
-            *(["-map", f"{audio_idx}:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest"] if has_master_audio else ["-an"]),
+            *(["-map", f"{audio_idx}:a:0", "-c:a", "aac", "-b:a", "256k", "-shortest"] if has_master_audio else ["-an"]),
             *vcodec_args,
             "-movflags",
             "+faststart",
@@ -516,7 +546,7 @@ def run_render_pipeline(
 
     w, h, fps = plan.width, plan.height, plan.fps
     vfx_cache_dir = render_dir / "_vfx_cache"
-    v_bitrate = "12500k" if max(w, h) >= 1920 else "6500k"
+    v_bitrate = video_bitrate_for(w, h)
 
     # Caption-heavy long-form (>30 cues) renders in cut-aligned chunks of <=12 clips so each FFmpeg filtergraph stays small.
     heavy_captions = len(plan.captions) > 30
@@ -603,6 +633,7 @@ def run_render_pipeline(
             has_master_audio = master_audio_path is not None and master_audio_path.exists()
             used_cmd = [
                 "ffmpeg",
+                "-nostdin",
                 "-y",
                 "-f",
                 "concat",
@@ -610,7 +641,7 @@ def run_render_pipeline(
                 "0",
                 "-i",
                 str(concat_txt),
-                *(["-i", str(master_audio_path), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest"] if has_master_audio else ["-map", "0:v:0", "-an"]),
+                *(["-i", str(master_audio_path), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "256k", "-shortest"] if has_master_audio else ["-map", "0:v:0", "-an"]),
                 "-c:v",
                 "copy",
                 "-movflags",

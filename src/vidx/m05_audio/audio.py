@@ -370,7 +370,7 @@ def measure_loudness(audio_path: Path, target_lufs: float = -14.0) -> dict[str, 
         "-i",
         str(audio_path),
         "-af",
-        f"loudnorm=I={target_lufs}:TP=-2.2:LRA=11:print_format=json",
+        f"loudnorm=I={target_lufs}:TP=-3.0:LRA=11:print_format=json",
         "-f",
         "null",
         "-",
@@ -532,6 +532,127 @@ def _build_continuous_ambience_bed(
     if fo > 0:
         bed[-fo:] *= _sin_ramp(fo)[::-1][:, None]
     return bed
+
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# v0.9.1: featured on-location music + synthesized adventure-thriller bed
+# ----------------------------------------------------------------------------------------------------------------------
+NATIVE_MUSIC_CHAIN = (
+    "highpass=f=45,lowpass=f=15000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+)  # no denoise / speech compressor: it is MUSIC, keep it musical
+NATIVE_MUSIC_TARGET_LUFS = -20.5  # static gain; the vox spine then carries it at the same footing as the narration
+NATIVE_JOIN_FADE_SEC = 0.04  # equal-power micro-fade where one native-music clip hands over to another
+
+
+def _clip_timeline(plan: EditPlan) -> tuple[list[float], list[float]]:
+    """`(clip_starts, clip_durs)` on the net timeline (xfade overlap removed) - identical to the maths in `run_audio_pipeline`."""
+    n = len(plan.clips)
+    starts: list[float] = []
+    durs: list[float] = []
+    cur = 0.0
+    for i, c in enumerate(plan.clips):
+        has_xf = i < n - 1 and c.transition_out.startswith("xfade_")
+        spd = max(0.5, min(2.0, float(c.speed or 1.0)))
+        d = max(0.2, (c.out_sec - c.in_sec) / spd - (c.transition_dur_sec if has_xf else 0.0))
+        starts.append(cur)
+        durs.append(d)
+        cur += d
+    return starts, durs
+
+
+def native_music_windows(plan: EditPlan) -> list[tuple[float, float, float]]:
+    """Timeline `(start, end, fade_sec)` windows during which the clip's own on-location music is the featured audio.
+
+    Adjacent native-music clips are merged into one window (the score stays out for the whole run)."""
+    starts, durs = _clip_timeline(plan)
+    wins: list[list[float]] = []
+    for i, c in enumerate(plan.clips):
+        if not getattr(c, "native_music", False):
+            continue
+        f = float(getattr(c, "native_music_fade_sec", 1.2) or 1.2)
+        t0, t1 = starts[i], starts[i] + durs[i]
+        f = max(0.2, min(f, (t1 - t0) / 2.0))
+        if wins and t0 - wins[-1][1] < 0.05:
+            wins[-1][1] = t1
+            wins[-1][2] = max(wins[-1][2], f)
+        else:
+            wins.append([t0, t1, f])
+    return [(a, b, f) for a, b, f in wins]
+
+
+def native_music_score_gain(n: int, windows: list[tuple[float, float, float]]) -> np.ndarray:
+    """Per-sample linear gain for the score bed: equal-power fade OUT over `[t0-f/2, t0+f/2]`, silent while the native music
+    plays, equal-power fade back IN over `[t1-f/2, t1+f/2]`. (Native audio meanwhile fades in over the same `f` and out over the
+    last `f` seconds of the window, so the two are always crossfading rather than dipping.)"""
+    g = np.ones(n, dtype=np.float64)
+    t = np.arange(n, dtype=np.float64) / SR
+    for t0, t1, f in windows:
+        h = f / 2.0
+        down = np.cos(np.clip((t - (t0 - h)) / max(f, 1e-3), 0.0, 1.0) * np.pi / 2.0)
+        up = np.sin(np.clip((t - (t1 - h)) / max(f, 1e-3), 0.0, 1.0) * np.pi / 2.0)
+        env = np.where(t < (t0 + t1) / 2.0, down, up)
+        g = np.minimum(g, env)
+    return g.astype(np.float32)
+
+
+def synth_heartbeat_swell(dur_sec: float, *, seed: int = 0, peak_dbfs: float = -19.0) -> np.ndarray:
+    """Adventure-thriller bed for "whoa, what if a tiger / elephant is right there?!" beats: a lub-dub heartbeat that quickens
+    from ~70 to ~112 BPM, a low sub-bass tension swell and a faint high shimmer riser, all crescendoing across the clip and
+    released in the last 0.3 s. Deterministic (`seed`), stereo float32, heartbeat peaks at `peak_dbfs`."""
+    n = max(1, int(round(dur_sec * SR)))
+    out = np.zeros((n, 2), dtype=np.float64)
+    if dur_sec < 0.6:
+        return out.astype(np.float32)
+    t = np.arange(n, dtype=np.float64) / SR
+    swell = np.clip(t / max(dur_sec - 0.3, 0.1), 0.0, 1.0) ** 1.6  # 0 -> 1 crescendo
+    gate = np.clip(t / 0.35, 0.0, 1.0) * np.clip((dur_sec - t) / 0.30, 0.0, 1.0)  # soft in, soft release
+
+    def thump(t0: float, amp: float) -> None:
+        a = int(t0 * SR)
+        m = int(0.32 * SR)
+        if a >= n:
+            return
+        m = min(m, n - a)
+        tt = np.arange(m, dtype=np.float64) / SR
+        freq = 42.0 + 30.0 * np.exp(-tt / 0.035)  # pitch drop 72 -> 42 Hz = the "thud"
+        phase = 2.0 * np.pi * np.cumsum(freq) / SR
+        env = (1.0 - np.exp(-tt / 0.004)) * np.exp(-tt / 0.085)
+        body = np.sin(phase) * env
+        click = np.random.default_rng(int(t0 * 1000) + seed).standard_normal(m) * np.exp(-tt / 0.006) * 0.10  # soft chest "tick"
+        sig = (body + click) * amp
+        out[a : a + m, 0] += sig
+        out[a : a + m, 1] += sig
+
+    tb = 0.25
+    while tb < dur_sec - 0.15:
+        frac = min(1.0, tb / max(dur_sec, 0.1))
+        bpm = 70.0 + 42.0 * frac
+        period = 60.0 / bpm
+        amp = (0.30 + 0.70 * frac) * float(gate[min(n - 1, int(tb * SR))])
+        thump(tb, amp)  # "lub"
+        thump(tb + 0.17 + 0.03 * (1.0 - frac), amp * 0.72)  # "dub"
+        tb += period
+    hb_peak = float(np.max(np.abs(out))) or 1.0
+    out *= (10.0 ** (peak_dbfs / 20.0)) / hb_peak
+
+    rng = np.random.default_rng(7919 + seed)
+    # sub-bass tension swell: two slightly detuned low sines (slow beating) + band-limited rumble, rising with the crescendo
+    sub = (np.sin(2 * np.pi * 55.0 * t) + np.sin(2 * np.pi * 57.3 * t)) * 0.5
+    n_fft = next_fast_len(n)
+    f = rfftfreq(n_fft, 1.0 / SR)
+    rumble_mask = 1.0 / (1.0 + (f / 90.0) ** 4) / (1.0 + (35.0 / np.maximum(f, 1e-3)) ** 4)
+    rumble = irfft(rfft(rng.standard_normal(n_fft)) * rumble_mask, n_fft)[:n]
+    rumble /= float(np.max(np.abs(rumble))) or 1.0
+    low = (0.7 * sub + 0.3 * rumble) * swell * gate * (10.0 ** ((peak_dbfs - 7.0) / 20.0))
+    # faint high shimmer riser (4-7 kHz noise) for "something is out there" tension
+    sh_mask = (1.0 / (1.0 + (3500.0 / np.maximum(f, 1e-3)) ** 4)) / (1.0 + (f / 7500.0) ** 4)
+    shimmer = irfft(rfft(rng.standard_normal(n_fft)) * sh_mask, n_fft)[:n]
+    shimmer /= float(np.max(np.abs(shimmer))) or 1.0
+    high = shimmer * (swell ** 2.2) * gate * (10.0 ** ((peak_dbfs - 21.0) / 20.0))
+    out[:, 0] += low + high
+    out[:, 1] += low + 0.9 * np.roll(high, 37)  # tiny stereo decorrelation on the shimmer
+    return out.astype(np.float32)
 
 
 def _plan_music_runs(movements: list[tuple[str, float]]) -> list[dict]:
@@ -702,6 +823,10 @@ def _build_dynamic_vault_music_bed(plan: EditPlan, total_dur: float, tmp: Path) 
 
         t_cursor += m_dur
 
+    nm_wins = native_music_windows(plan)
+    if nm_wins:  # the score fades out into the clip's own on-location music, then crossfades back in as the scene leaves
+        bed *= native_music_score_gain(bed.shape[0], nm_wins)[:, None]
+
     dyn_wav = tmp / "dynamic_vault_music.wav"
     _wavfile.write(str(dyn_wav), sr_m, np.clip(bed, -1.0, 1.0).astype(np.float32))
     return dyn_wav if dyn_wav.exists() else None
@@ -762,6 +887,7 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
     dialogue_count = 0
     auto_vo_count = 0
     cinematic_count = 0
+    native_music_count = 0
     tts_engine_used = "none"
     n_clips = len(plan.clips)
 
@@ -844,6 +970,40 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
                     dlg_wav = tmp / f"dlg_{i:02d}.wav"
                     _write_f32_wav(dlg_wav, main)
                     align_jobs.append({"kind": "dialogue", "wav": dlg_wav, "offset": seg_start, "lo": seg_start - 0.05, "hi": seg_start + dur})
+            elif getattr(clip, "native_music", False) and src_has_aud:
+                # Branch 1b (v0.9.1): the clip's own on-location music is the featured audio. The score is faded out around it
+                # (`native_music_score_gain`), the music itself is decoded WITHOUT speech denoise/compression, level-matched
+                # to the narration footing and crossfaded in (J-cut pre-lap) / out. No VO ever lands on it (compiler-enforced).
+                cinematic_count += 1
+                native_music_count += 1
+                amb_kinds.append("floor")  # the music is the bed; a -46 dBFS air floor keeps the room alive
+                amb_vols.append(0.0)
+                f_n = min(float(getattr(clip, "native_music_fade_sec", 1.2) or 1.2), dur / 2.0)
+                prev_native = i > 0 and bool(getattr(plan.clips[i - 1], "native_music", False))
+                next_native = i + 1 < n_clips and bool(getattr(plan.clips[i + 1], "native_music", False))
+                pre = 0.0
+                if not prev_native and i > 0:
+                    pre = min(f_n / 2.0, float(clip.in_sec), seg_start, clip_durs[i - 1] - 0.35)
+                    pre_probe = int(round(pre * SR))
+                    if pre < 0.15:
+                        pre = 0.0
+                    elif pre_probe > 0 and float(np.max(np.abs(vox_bed[max(0, s_i - pre_probe) : s_i]), initial=0.0)) > 0.01:
+                        pre = 0.0  # previous clip's voice still sounding -> never overlap speech with the incoming music
+                pre_n = min(int(round(pre * SR)), s_i) if pre > 0 else 0
+                x = _decode_pcm_f32(
+                    ["-ss", f"{max(0.0, clip.in_sec - pre):.3f}", "-t", f"{dur + pre:.3f}", "-i", clip.source_path],
+                    NATIVE_MUSIC_CHAIN,
+                    check=True,
+                )
+                x = _fit_len(x, pre_n + main_n)
+                probe_wav = tmp / f"native_probe_{i:02d}.wav"
+                _write_f32_wav(probe_wav, x)
+                x *= np.float32(10.0 ** (_static_music_gain_db(probe_wav, x, NATIVE_MUSIC_TARGET_LUFS) / 20.0))
+                fade_in_n = int(round((f_n if not prev_native else NATIVE_JOIN_FADE_SEC) * SR))
+                fade_out_n = int(round((f_n if not next_native else NATIVE_JOIN_FADE_SEC) * SR))
+                # one `f`-second equal-power ramp starting at the head of the pre-lap = exactly the score's fade-out window
+                _fade_edges(x, fade_in_n, fade_out_n)
+                vox_bed[s_i - pre_n : s_i + main_n] += x
             else:
                 # Branch 2: No recorded voice -> keep wind-tamed native ambience (continuous bed) + synthesize single or multi-clip L-cut VO!
                 cinematic_count += 1
@@ -962,6 +1122,20 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
 
         # Continuous crossfaded ambience bed + Voice Spine
         amb_bed = _build_continuous_ambience_bed(plan.clips, clip_starts, clip_durs, amb_kinds, amb_vols, total_dur)
+        # v0.9.1 adventure-thriller bed: consecutive `thrill_sfx` clips form ONE crescendo (heartbeat + low swell + shimmer)
+        thrill_runs: list[tuple[int, int]] = []
+        for i, clip in enumerate(plan.clips):
+            if getattr(clip, "thrill_sfx", None):
+                if thrill_runs and thrill_runs[-1][1] == i:
+                    thrill_runs[-1] = (thrill_runs[-1][0], i + 1)
+                else:
+                    thrill_runs.append((i, i + 1))
+        for ri, (a_i, b_i) in enumerate(thrill_runs):
+            a_n, b_n = bs[a_i], bs[b_i]
+            if b_n - a_n < int(0.6 * SR):
+                continue
+            tb = synth_heartbeat_swell((b_n - a_n) / SR, seed=ri)
+            amb_bed[a_n : a_n + tb.shape[0]] += tb[: amb_bed.shape[0] - a_n]
         vox_full = tmp / "vox_full.wav"
         amb_full = tmp / "amb_full.wav"
         _write_f32_wav(vox_full, vox_bed)
@@ -1046,7 +1220,7 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
             )
         else:
             ln_filter = (
-                f"loudnorm=I={plan.target_lufs}:TP=-2.2:LRA=11:"
+                f"loudnorm=I={plan.target_lufs}:TP=-3.0:LRA=11:"
                 f"measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:"
                 f"measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:"
                 f"offset={stats['target_offset']}:linear=true,"
@@ -1084,6 +1258,8 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
         tts_engine=tts_engine_used,
         music_ducked=music_ducked,
         cinematic_segments=cinematic_count,
+        native_music_segments=native_music_count,
+        thrill_segments=sum(b - a for a, b in thrill_runs),
     )
     (audio_dir / f"{plan.plan_id}_audio_report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
 
@@ -1099,6 +1275,8 @@ def run_audio_pipeline(plan: EditPlan, project_dir: Path) -> AudioReport:
             "dialogue_segs": dialogue_count,
             "auto_vo_segs": auto_vo_count,
             "music_ducked": music_ducked,
+            "native_music_segs": native_music_count,
+            "thrill_segs": sum(b - a for a, b in thrill_runs),
         },
     )
     return report

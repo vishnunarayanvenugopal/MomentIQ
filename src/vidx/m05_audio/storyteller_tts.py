@@ -360,6 +360,9 @@ _MOOD_ALIASES: dict[str, str] = {
     "calm_reflective": "midnight_campfire_intimacy",
     "hushed_awe": "hushed_wonder_tension",
     "warm_heartfelt": "warm_smiling_gratitude",
+    # v0.9.1 fearful-excitement beats (tiger / elephant / gaur): the brightest, fastest real reference (hero mood, 4 takes) rather
+    # than the hushed one, so the narration sounds wide-eyed and adrenaline-charged instead of bleak.
+    "thrilled_wide_eyed": "open_road_euphoria",
 }
 _CANONICAL_MOODS: tuple[str, ...] = (
     "hushed_wonder_tension",
@@ -1478,8 +1481,11 @@ def pre_synthesize_calm_narration(
     delivery_description: Optional[str] = None,
     scene_emotion: Optional[str] = None,
     model_repo: str = DEFAULT_SVARA_MODEL,
+    cache_only: bool = False,
 ) -> tuple[Optional[Path], float, str]:
     """Synthesize scene-emotion-coupled Indian Male Creator speech ONCE into `cache_dir` and return `(wav_path, natural_dur_sec, engine)`.
+
+    With `cache_only=True` nothing is ever synthesized (no model is loaded): a cache miss returns `(None, 0.0, "cache_miss")`.
 
     Every result gets a `<wav>.meta.json` sidecar recording the engine / adapter / reference actually used; cache hits
     replay that sidecar so provenance is truthful.
@@ -1509,6 +1515,9 @@ def pre_synthesize_calm_narration(
             meta = _read_tts_meta(cached_wav)
             eng_lbl = str(meta.get("engine") or "unknown_engine_cache_without_provenance")
             return cached_wav, round(dur, 3), eng_lbl
+
+    if cache_only:
+        return None, 0.0, "cache_miss"
 
     word_count = len(strip_vocalization_tags_for_captions(clean_text).split())
 

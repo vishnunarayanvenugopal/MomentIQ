@@ -441,6 +441,13 @@ class TimelineClip(BaseModel):
     music_cue: Optional[str] = None
     vo_span_clips: int = 1
     expected_visual_subjects: list[str] = Field(default_factory=list)
+    # v0.9.1: on-location music is the featured audio of this clip (score crossfades out and back in around it).
+    native_music: bool = False
+    native_music_fade_sec: float = 1.2
+    # v0.9.1: synthesized adventure-thriller bed (heartbeat pulse + low tension swell) layered under the clip's ambience.
+    thrill_sfx: Optional[Literal["heartbeat_swell"]] = None
+    # v0.9.1: exact quarter-turn correction for footage whose pixels are rotated (never needed for metadata rotation).
+    rotate_deg: Literal[0, 90, 180, 270] = 0
 
 
 class EditPlan(BaseModel):
@@ -477,6 +484,8 @@ class AudioReport(BaseModel):
     tts_engine: str = "none"
     music_ducked: bool = False
     cinematic_segments: int
+    native_music_segments: int = 0
+    thrill_segments: int = 0
 
 
 class RenderOutput(BaseModel):
