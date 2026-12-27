@@ -1,0 +1,29 @@
+You are **Claude Phase 1C Worker (`sonnet`) — Disk-Safe 4-Direction Shot-Window SQLite Crawler & Query-Driven Resolver Engineer** inside `/Users/vishnunarayanvenugopal/Desktop/VidX`.
+
+### Strict Exclusive File Ownership (DO NOT EDIT ANY OTHER FILES!)
+You may ONLY create or edit:
+1. `/Users/vishnunarayanvenugopal/Desktop/VidX/src/vidx/m03_intel/shot_window_index.py` (SQLite + JSONL Shot-Window Index schema, query API, `.lock.yaml` resolver, and disk-space `10 GB` hard-floor watchdog!)
+2. `/Users/vishnunarayanvenugopal/Desktop/VidX/src/vidx/m03_intel/rolling_batch_crawler.py` (disk-safe one-by-one / `<=5 GB` rolling scratch runner for local DCIM + Drive batches -> `01_flat_streams_v2/` + `03_intel/shot_window_index.sqlite`)
+3. `/Users/vishnunarayanvenugopal/Desktop/VidX/tests/test_v090_shot_window_index.py`
+
+Read `/Users/vishnunarayanvenugopal/Desktop/VidX/projects/full_bike_trip_film/03_intel/fable_full_film_master_plan.md` (Section 1 & Phase 1–2), `/Users/vishnunarayanvenugopal/Desktop/VidX/projects/full_bike_trip_film/03_intel/drive_200gb_audit_and_reprocess_plan.json` (inspect top-level keys/structure via Python), and `/Users/vishnunarayanvenugopal/Desktop/VidX/src/vidx/m03_intel/multimodal_enrichment.py` (to reuse its cheap local audio/visual signals!) first.
+
+### Exact Deliverables
+1. **`src/vidx/m03_intel/shot_window_index.py`:**
+   - Implement the exact **Shot-Window Index Schema** from Claude Fable's master plan (`window_id = "{date}_{seq}#w{idx:04d}"`, `(date, seq)` composite key, `t0`, `t1`, `wall_clock`, `chapter_hint`, `master` provenance, 4 `directions` `[0, 90, 180, 270]` with closed-vocab semantic roles: `road_ahead`, `rider_selfie`, `companion_group`, `jeep_dance_party`, `wildlife`, `landscape_vista`, `camp_night`, `village_people`, `checkpost_officials`, `interior`, `unusable`, `clarity`, `exposure`, `roll_deg`, `frame`, `usable`, `audio`, `dialogue`, `arousal`, `geo`, `extract`, `provenance`).
+   - Persist per-clip JSONL (`03_intel/shot_windows_v2/{clip_key}.jsonl`) AND compile/upsert into SQLite (`03_intel/shot_window_index.sqlite`) with indexes on `(clip_key, role, date, usable, combined_arousal)`.
+   - Implement `query_windows(db_path, *, role=None, date_from=None, date_to=None, people_min=None, min_clarity=0.0, activity=None, vehicle=None, animal=None, prefer="arousal", limit=10)` including Fable's **Jeep Dance conjunction helper** (`find_jeep_dance_candidates(db_path)` requiring `date in [2025-12-25, 2025-12-26]`, `people >= 3`, `vehicle == "jeep"` or `role == "jeep_dance_party"`, boosted by `music_score`).
+   - Implement `resolve_query_yaml_to_lock(query_yaml_path, db_path, out_lock_yaml_path)` so declarative story specs can declare `query: {...}` and emit a reproducible `.lock.yaml`!
+   - Implement **`DiskGuard(min_free_gb=10.0, scratch_root=...)`**: checks `shutil.disk_usage("/System/Volumes/Data")` (fallback `/`) before every admission (`free_gb - file_gb - est_out_gb >= min_free_gb`), refuses to purge any path that does NOT resolve strictly under `scratch_root` (NEVER `Desktop/DCIM` or Drive!), and verifies `md5` + `ffprobe` before scratch purge!
+
+2. **`src/vidx/m03_intel/rolling_batch_crawler.py`:**
+   - Implement the **Disk-Safe Rolling Batch Pipeline** supporting:
+     - `mode="local_dcim_mode1"`: reads the 38 local `Desktop/DCIM` Mode 1 clips in-place (`0 GB` scratch copy!), runs 4-direction `0.5 fps` index decode + cheap local signal scoring (`multimodal_enrichment.py` face/motion/music/speech/fire signals) + greedy 1080p HEVC `6 Mbps` extraction of best 1–2 angles into `projects/full_bike_trip_film/01_flat_streams_v2/`, and queues frames + FLAC for decoupled GPU (`Qwen3-VL-4B` closed-vocab JSON + `whisper-large-v3-turbo` word timestamps) into `shot_window_index.sqlite`!
+     - `mode="remote_drive_batch"`: accepts a pre-downloaded scratch `.insv` (downloaded by Orchestrator `gdrive readonly download` into `$SCRATCH`), verifies MD5, runs Pass 1 + greedy 1080p into `01_flat_streams_v2/`, verifies outputs, and purges ONLY the scratch `.insv` via `DiskGuard.safe_purge()`!
+     - **Idempotent Resume Ledger** (`03_intel/crawler_v2_ledger.jsonl`): skips any `(clip_key, md5, pipeline_version)` already verified, so overnight `/goal` runs can stop and resume cleanly at any clip!
+     - **Strict `$0` Guardrail:** assert `os.environ.get("GEMINI_API_KEY")` is ignored/unused — 100% local MLX + FFmpeg only!
+   - Note: Coordinate cleanly with Phase 1B's `reframe.py` (`[0:v:1][0:v:0]hstack`, `-hwaccel videotoolbox`) and `imu_gyro.py` (import with graceful fallback if called before Phase 1B finishes!).
+
+3. **Verification:**
+   - Write thorough unit tests in `tests/test_v090_shot_window_index.py` testing SQLite upsert/query, Jeep Dance conjunction query, `.lock.yaml` resolution, `DiskGuard` 10 GB floor rejection & `safe_purge` refusal outside `$SCRATCH` (testing it NEVER deletes paths outside scratch!), and idempotent ledger resume.
+   - Run `uv run pytest tests/test_v090_shot_window_index.py -q` and confirm 100% pass.

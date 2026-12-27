@@ -1,0 +1,12 @@
+{
+  "base_model": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
+  "speed_multiplier": 1.1,
+  "r": 16,
+  "train_alpha": 32.0,
+  "inference_recommended_alpha": 14.0,
+  "start_talker_layer": 12,
+  "trainable_params": 10452992,
+  "best_step": 75,
+  "initial_val_loss": 4.1033,
+  "best_val_loss": 3.6931
+}

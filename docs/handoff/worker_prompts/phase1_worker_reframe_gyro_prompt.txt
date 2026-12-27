@@ -1,0 +1,30 @@
+You are **Claude Phase 1B Worker (`sonnet`) — 360° Lens-Order, VideoToolbox Hardware Decode, IMU `0x0300` Gyro Roll & 1080p Reframe Engineer** inside `/Users/vishnunarayanvenugopal/Desktop/VidX`.
+
+### Strict Exclusive File Ownership (DO NOT EDIT ANY OTHER FILES!)
+You may ONLY create or edit:
+1. `/Users/vishnunarayanvenugopal/Desktop/VidX/src/vidx/m01_reframe/reframe.py`
+2. `/Users/vishnunarayanvenugopal/Desktop/VidX/src/vidx/m01_reframe/imu_gyro.py` (new module for Insta360 `0x0300` IMU trailer gyro-roll decoding + `sendcmd` script generation!)
+3. `/Users/vishnunarayanvenugopal/Desktop/VidX/configs/reframe_presets.yaml`
+4. `/Users/vishnunarayanvenugopal/Desktop/VidX/src/vidx/m03_intel/asr_local.py` (update default Whisper model to `mlx-community/whisper-large-v3-turbo` per Fable's plan, preserving fallback!)
+5. `/Users/vishnunarayanvenugopal/Desktop/VidX/tests/test_v090_reframe_lens_and_gyro.py`
+
+Read `/Users/vishnunarayanvenugopal/Desktop/VidX/src/vidx/m01_reframe/reframe.py`, `/Users/vishnunarayanvenugopal/Desktop/VidX/src/vidx/m01_reframe/stabilize.py` (lines 1–120 for `parse_insta360_trailer_directory`), `/Users/vishnunarayanvenugopal/Desktop/VidX/configs/reframe_presets.yaml`, `/Users/vishnunarayanvenugopal/Desktop/VidX/projects/full_bike_trip_film/03_intel/drive_200gb_audit_and_reprocess_plan.md` (Section 6 & 8), and `/Users/vishnunarayanvenugopal/Desktop/VidX/projects/full_bike_trip_film/03_intel/fable_full_film_master_plan.md` (Section 1) first!
+
+### Exact Deliverables
+1. **Fix 180° Dual-Stream `.insv` Lens Order (`reframe.py:165` `_v360_input_prefix`):**
+   - For `ProjectionType.DFISHEYE_DUAL_STREAM` (`.insv`), canonicalize input to **`[0:v:1][0:v:0]hstack`** (matching `.lrv` single-stream `dfisheye` `yaw=0` convention — proven `101/101` with `NCC = 0.96–0.99`!).
+   - Keep `ProjectionType.DFISHEYE_SINGLE_STREAM` (`.lrv`) unchanged.
+   - Add a **per-camera-model calibration test helper** `verify_insv_lrv_lens_alignment(insv_path, lrv_path)` and test it on local `Desktop/DCIM` pairs (`#036`, `#089`, `#065` when `Desktop/DCIM` is present!) verifying `NCC >= 0.90` at `yaw=0`!
+2. **Enable `-hwaccel videotoolbox` (`3.0x–3.7x` Speedup) & `1920x1080` Default Extraction (`reframe.py`, `reframe_presets.yaml`):**
+   - Update `configs/reframe_presets.yaml`: default output `width: 1920, height: 1080`, `ih_fov: 193.0, iv_fov: 193.0` (matching Insta360 X5 measured calibration), `selector_backend: heuristic` (zero paid API calls!).
+   - Add `-hwaccel videotoolbox` before `-i` in `reframe.py` extraction & compass probing (with clean software fallback if VideoToolbox returns non-zero on exotic codecs).
+   - Add `extract_4dir_index_frames_and_flac(source_path, out_frames_dir, out_flac_path, *, fps=0.5, width=640, height=360, h_fov=100.0, gyro_cmd_path=None)` executing the **single-pass 4-direction (`yaw = 0, 90, 180, 270`) + 48 kHz FLAC** FFmpeg pipeline (`-hwaccel videotoolbox`, `[0:v:1][0:v:0]hstack`, optional `sendcmd=f=gyro_cmd_path`, `fps=0.5`, `split=4`, four `v360` views at `640x360`, `h_fov=100`).
+3. **Insta360 `0x0300` IMU Gyro-Roll Decoder & `sendcmd` Keyframer (`src/vidx/m01_reframe/imu_gyro.py`):**
+   - Parse the `0x0300` IMU record from Insta360 `.insv` trailers (using `parse_insta360_trailer_directory` from `stabilize.py`), decode the 3-axis accelerometer/gravity vector (`ax, ay, az`) -> low-pass smoothed roll angle (`deg`), and emit an FFmpeg 8.1 `sendcmd` file (`{t:.3f} v360@lvl roll {roll_deg:.2f};` every `0.5s`, clamped to `[-45, +45]` deg).
+   - For clips without IMU (e.g. `#070`) or unreadable trailer, gracefully fall back to `estimate_horizon_roll_deg` from `reframe.py:54` (wiring `estimate_horizon_roll_deg` so it is actually used!).
+   - Also support **eased keyframed virtual-camera pans** (`write_v360_pan_sendcmd(keyframes, out_cmd_path, step_sec=0.1)`) for hero moments!
+4. **Update `asr_local.py` Default Model:**
+   - Default `asr_local.py` to `mlx-community/whisper-large-v3-turbo` (already cached locally on this Mac!) with fallback to `whisper-small-mlx`.
+5. **Verification:**
+   - Write comprehensive unit & local-DCIM calibration tests in `tests/test_v090_reframe_lens_and_gyro.py` (testing `[0:v:1][0:v:0]hstack`, `0x0300` IMU parsing on a real local `Desktop/DCIM` `.insv` if present, `sendcmd` generation, `extract_4dir_index_frames_and_flac` on a 3s clip, and `101/101` or 3-clip `#036/#089/#065` NCC calibration!).
+   - Run `uv run pytest tests/test_v090_reframe_lens_and_gyro.py -q` and existing `m01` tests, confirming 100% pass.

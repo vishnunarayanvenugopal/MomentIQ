@@ -1,0 +1,33 @@
+You are the Phase 4 Full-Film Render & Quality-Gates Engineer for MomentIQ / VidX (`/Users/vishnunarayanvenugopal/Desktop/VidX`).
+
+## Mission
+Execute the complete Phase 4 build of the full 6-chapter Western Ghats Motorcycle Documentary (`v0.9.0`) and ensure ALL 3 fail-closed quality gates (`verify.py`, `edit_judge.py`, `visual_grounding.py`) pass on the final rendered MP4, plus generate the full-film storyboard contact sheet artifact.
+
+## Hard Constraints
+1. **Zero Cloud Spend (`$0.00`)**: Always run with `unset GEMINI_API_KEY`. Everything (Qwen3-TTS 1.10x Vishnu voice, Whisper captions, FFmpeg VideoToolbox 1080p render, Qwen3-VL-4B visual grounding) runs 100% locally on Apple Silicon.
+2. **Disk Floor (`>= 10 GB` free)**: `/System/Volumes/Data` currently has ~27.3 GiB free. Monitor `df -h /System/Volumes/Data` between stages. Clean up temporary chunk/scratch files if needed after final concat, but NEVER touch `/Users/vishnunarayanvenugopal/Desktop/DCIM`, `v08_baseline_backup/`, or any frozen `plan_v081_*`, `plan_v082_*`, `plan_v083_*` baselines.
+3. **Repo Hygiene**: Never commit or stage anything under `assets/voice_refs/` or any `.mp4`/`.wav`/`.safetensors`. Do not run `git commit` in this task (the orchestrator will handle Fable sign-off and git commit after reviewing your output).
+
+## Exact Steps
+1. Run the full pipeline:
+   ```bash
+   unset GEMINI_API_KEY
+   uv run python -m vidx.m04_director.build_v090_full_film --vo synth --stages compile,audio,render,gates,packet
+   ```
+2. Check the outputs of all 3 fail-closed gates:
+   - Gate 1 (`verify.py`): `passed=True`, `defects=[]`, `-14.0 ± 1.0 LUFS`, `<= -1.0 dBTP`, duration sync within tolerance.
+   - Gate 2 (`edit_judge.py`): `passed_cinema_bar=True`.
+   - Gate 3 (`visual_grounding.py`): `passed=True` (0 orientation/subject/framing/story-contradiction failures).
+3. If any stage or gate fails:
+   - Diagnose the exact root cause cleanly.
+   - Fix it in code/YAML (preserving all 269 existing tests and frozen v0.8.3 baselines).
+   - Re-run only the needed stage(s) until all 3 gates pass.
+4. Copy the generated full-film storyboard packet JPG to:
+   `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/v090_full_6ch_storyboard_packet.jpg`
+5. Run `uv run pytest -q` to confirm 0 regressions.
+6. Report concisely:
+   - Final MP4 path, file size, exact duration (mm:ss), resolution/fps
+   - Exact Gate 1, Gate 2, and Gate 3 results
+   - Final free disk space (`df -h /System/Volumes/Data`)
+   - Path to `v090_full_6ch_storyboard_packet.jpg`
+   - Any fixes applied during Phase 4

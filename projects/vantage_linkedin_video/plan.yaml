@@ -1,0 +1,785 @@
+# Vantage LinkedIn technical video: machine-readable plan (source of truth for workers).
+# Human-readable version: ~/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/fable_vantage_linkedin_video_plan.md
+# Written 2026-12-27 by Claude Fable from a read-only review of /Users/vishnunarayanvenugopal/Desktop/Vantage (HEAD 6e29715).
+# Rule for every worker: /Users/vishnunarayanvenugopal/Desktop/Vantage is READ-ONLY. Never write, install, build or run there.
+
+meta:
+  slug: vantage_linkedin
+  working_title: "I built my own personal AI agent. Here's the architecture."
+  repo_url: "https://github.com/vishnunarayanvenugopal/Vantage"
+  repo_url_display: "github.com/vishnunarayanvenugopal/Vantage"
+  vantage_repo: /Users/vishnunarayanvenugopal/Desktop/Vantage
+  project_dir: /Users/vishnunarayanvenugopal/Desktop/VidX/projects/vantage_linkedin_video
+  target_duration_sec: 150
+  duration_window_sec: [125, 170]
+  fps: 30
+  outputs:
+    master_16x9: out/vantage_linkedin_16x9_1080p.mp4      # 1920x1080, burned captions
+    feed_4x5: out/vantage_linkedin_4x5_1080x1350.mp4      # 1080x1350, title band + picture + caption band
+    srt: out/vantage_linkedin.srt
+    qa_report: out/qa_report.json
+    contact_16x9: /Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/vantage_linkedin_contact_sheet.jpg
+    contact_4x5: /Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/vantage_linkedin_4x5_contact_sheet.jpg
+  brand:
+    ink: "#0F172A"
+    paper: "#F8FAFC"
+    tint: "#EEF2FF"
+    violet: "#5B4FD6"        # Vantage --accent (apps/health-web/public/landing.css:12)
+    violet_light: "#A5B4FC"  # violet for text on ink
+    mint: "#10B981"          # Vantage --mint
+    amber: "#F59E0B"
+    muted: "#94A3B8"
+    font_ui: /System/Library/Fonts/SFNS.ttf        # via bp.font(); DM Sans (the product font) is not installed, do not download it
+    font_mono: /System/Library/Fonts/SFNSMono.ttf  # fallback /System/Library/Fonts/Menlo.ttc
+  tool_split:
+    flow: "20 cinematic metaphor plates, 8 s each, no text (register A: the workshop)"
+    vids: "5 typographic explainer scenes, 12 s each, silent (register B: paper and ink cards); optional real A-roll close recorded in the Vids studio"
+    local: "voice (Qwen3-TTS, Vishnu 4-emotion refs), proof cards and diagram (Pillow), captions, music, FFmpeg assembly, QA"
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Facts that may appear in the video. Every one was checked in the repo on 2026-12-27. `recheck` entries are recounted by
+# the build (stage `facts`) so a stale number can never ship.
+# ----------------------------------------------------------------------------------------------------------------------
+facts:
+  - id: F01
+    claim: "The one rule: Code knows shapes. Data knows subjects."
+    source: ["governance/data-driven-design.md:11", "AGENTS.md:10", "README.md:23"]
+  - id: F02
+    claim: "The model may produce only data (table, calculation, goal, block). Never code, never SQL, never a number it worked out itself."
+    source: ["governance/data-driven-design.md:63"]
+  - id: F03
+    claim: "Structural changes (new table, columns, formulas, goals, dashboards, deletes, undo) are staged and wait for one yes."
+    source: ["governance/data-driven-design.md:48-59", "apps/health-web/src/tool-registry.ts:9", "apps/health-web/src/conversation-runtime.ts:176"]
+    note: "Adding rows to an existing table saves directly through row guards with undo (tool effect 'save'); the video only says 'yes once' about proposals."
+  - id: F04
+    claim: "54 tools in the built-in registry (one of them, view.compose, is marked retired), each typed read or propose; most also declare an effect: read, stage or save."
+    source: ["apps/health-web/src/tool-registry.ts:19-74"]
+    recheck: {kind: count_regex, file: apps/health-web/src/tool-registry.ts, regex: "\\{ name: '[A-Za-z._-]+', risk: '", expect: 54}
+  - id: F05
+    claim: "At most 8 model steps per turn, up to 4 tools in parallel."
+    source: ["apps/health-web/src/assistant-config.json (limits.steps, limits.parallelTools)", "apps/health-web/src/conversation-runtime.ts:2920"]
+    recheck: {kind: json_path, file: apps/health-web/src/assistant-config.json, path: limits.steps, expect: 8}
+  - id: F06
+    claim: "379 reusable chart blocks in the catalog."
+    source: ["apps/health-web/src/blocks.json"]
+    recheck: {kind: json_len, file: apps/health-web/src/blocks.json, expect: 379}
+  - id: F07
+    claim: "A deterministic engine parses each stored formula (tokenizer and parser, no code is run) and computes the number; the model is never in that path."
+    source: ["apps/health-web/src/calculation-run.ts:1-7", "governance/data-driven-design.md:58", "governance/data-driven-design.md:121-125"]
+  - id: F08
+    claim: "Every turn the model declares what it did (read, staged, saved); the server compares the claim with the tool trace and sends the reply back when they disagree."
+    source: ["apps/health-web/src/turn-claim.ts:60-82", "apps/health-web/src/conversation-runtime.ts:3115-3165"]
+  - id: F09
+    claim: "Phrase used in the code: 'Chat is not the table.'"
+    source: ["apps/health-web/src/turn-claim.ts:106", "apps/health-web/src/conversation-runtime.ts:3115"]
+  - id: F10
+    claim: "Memory is typed notes (preference, intent, routine, limit, fact, style) with a strength that is raised, lowered, or archived."
+    source: ["apps/health-web/src/user-memory.ts:4-11", "apps/health-web/src/user-memory.ts:119-141", "apps/health-web/src/memory-writer.ts:26-38"]
+  - id: F11
+    claim: "Nightly audit: Stage A deterministic scanner with 0 LLM tokens, then Stage B one small model call; items are pending until approved or dismissed."
+    source: ["apps/health-web/src/daily-audit.ts:1126", "apps/health-web/src/daily-audit.ts:1367", "apps/health-web/src/daily-audit.ts:50"]
+  - id: F12
+    claim: "The proactive morning and evening brief calls no model."
+    source: ["apps/health-web/src/daily-rhythm.ts:8-12"]
+  - id: F13
+    claim: "The model transport is a child process whose environment is an allow-list; the database URL, backup key and setup password are not inherited."
+    source: ["apps/builder/src/command-provider.ts:25-53", "tests/phase1/command-provider-env.test.ts"]
+  - id: F14
+    claim: "Per-workspace isolation with PostgreSQL row-level security."
+    source: ["governance/personal-stable/004-trackers.sql:35-44", "tests/phase-m1-mobile-auth.test.ts"]
+  - id: F15
+    claim: "Stored secrets (statement PDF passwords, OAuth refresh tokens) are encrypted with AES-256-GCM."
+    source: ["apps/health-web/src/statement-import.ts:1185", "apps/health-web/src/drive-oauth.ts:54"]
+  - id: F16
+    claim: "Self-hosts on one small VM: GCP e2-small, PostgreSQL 16, Caddy HTTPS, systemd, nightly backups."
+    source: ["deploy/gcp/provision-vm.sh:38-42", "deploy/gcp/Caddyfile", "deploy/gcp/setup-server.sh"]
+  - id: F17
+    claim: "The rule is enforced by a test: subject words such as 'calorie' in generic files fail the suite; the exception list is empty."
+    source: ["tests/no-subject-in-generic-code.test.ts:18", "tests/no-subject-in-generic-code.test.ts:33"]
+  - id: F18
+    claim: "The same rules are addressed to coding agents working in the repo."
+    source: ["AGENTS.md:1-12", ".cursor/rules/data-driven.mdc"]
+  - id: F19
+    claim: "Web, voice, Telegram, Siri and Alexa reach the same Node 22 + TypeScript runtime and one PostgreSQL database (code-level; live deployment of each channel not verified)."
+    source: ["README.md:46-81", "tooling/telegram-adapter/index.mjs:35", "apps/health-web/src/siri-voice.ts", "apps/health-web/src/alexa-bridge.ts"]
+  - id: F20
+    claim: "156 test files; an 11-gate release check that runs with zero LLM tokens."
+    source: ["tests/ (find -name '*.test.ts')", "tooling/eval-phase-m1.mjs:9-16"]
+    recheck: {kind: count_glob, dir: tests, glob: "**/*.test.ts", expect_min: 150}
+  - id: F21
+    claim: "Allow-listed MCP servers are exposed to the model as read-only tools."
+    source: ["apps/health-web/src/tool-registry.ts:118-170", "apps/health-web/src/conversation-runtime.ts:2643-2658"]
+
+excluded_claims:   # true-ish or documented, but NOT to be said or shown
+  - "Signed, sandboxed self-evolution lane (apps/agent-runtime, sandbox-runner, phase2-builder): real code, but synthetic-only (governance/phase-ar1a/agent-runtime.sql:1-3; the only tool is synthetic.greeting). Do not present as a product feature."
+  - "Vertex daily caps: the adapter header says 40/300, the code defaults are 160/350 (tooling/vertex-zero-training-adapter.mjs:12-15 vs :42-45). Quote no number."
+  - "'Zero-training' transport and '80-90 % cache hit rate': stated in README/HANDOFF, not verifiable from code. Say 'Vertex AI' only."
+  - "'Zero hardcoded subjects': the repo lists known gaps (governance/data-driven-design.md, section Known gaps). Say 'not allowed to know', never 'zero'."
+  - "'Open source': there is no LICENSE file, and repo visibility was not checked. Do not use the phrase or the hashtag."
+  - "iOS / Android apps: scaffolded (apps/mobile), not shipped. Not in the video."
+  - "No personal health, finance or location values, usernames, chat IDs, hostnames or live URLs anywhere. The only example data is the Reading / pages example from governance/data-driven-design.md."
+  - "Avoid the word 'Lego' in narration and titles (trademark); 'blocks' instead. It may appear only inside verbatim JSON from the repo."
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Narration. `text` = caption text. `say` = what the TTS is given (only present where it differs).
+# emotion -> reference clip in assets/voice_refs/vishnu_emotions/
+# ----------------------------------------------------------------------------------------------------------------------
+voice:
+  refs_dir: /Users/vishnunarayanvenugopal/Desktop/VidX/assets/voice_refs/vishnu_emotions
+  emotion_to_ref: {excited: 01_excited_thrilled, warm: 02_warm_nostalgic, tense: 04_tense_fearful_excitement}
+  env: {VIDX_TTS_ENGINE: qwen3_creator, VIDX_VISHNU_QLORA_ALPHA: "0", VIDX_TTS_TAKES: "3"}
+  mood_profile: open_road_euphoria     # pacing/EQ profile proven in build_promo_v3_vishnu.py; the emotion comes from the ref clip
+  line_lufs: -18.0
+  gap_sec: 0.35
+  clarity_min: 0.90
+  trim_order_if_over_165s: [L20, L18]   # drop these lines (and their groups g19, g17) in this order, then rebuild
+
+lines:
+  - {id: L01, act: hook, emotion: excited, text: "Everyone is building AI agents for work. I built one for my own life."}
+  - {id: L02, act: hook, emotion: warm, text: "It's called Vantage. It runs on one rule."}
+  - {id: L03, act: hook, emotion: warm, text: "Code knows shapes. Data knows subjects."}
+  - {id: L04, act: why, emotion: tense, text: "Most personal apps hardcode one subject. Calories. Money. Habits."}
+  - {id: L05, act: why, emotion: tense, text: "Most assistants just talk. They guess your numbers. They say “saved” when nothing was.", say: "Most assistants just talk. They guess your numbers. They say saved, when nothing was."}
+  - {id: L06, act: why, emotion: warm, text: "I wanted an agent I own. One that can't bluff about what it did."}
+  - {id: L07, act: architecture, emotion: excited, text: "So here's the architecture."}
+  - {id: L08, act: architecture, emotion: warm, text: "Web, voice, Telegram, Siri and Alexa all hit one TypeScript runtime, on one Postgres database."}
+  - {id: L09, act: architecture, emotion: warm, text: "That runtime only knows shapes. A table. A field. A goal. A formula. A chart block."}
+  - {id: L10, act: architecture, emotion: excited, text: "379 reusable blocks. And an engine that isn't allowed to know what I track.", say: "Three hundred and seventy-nine reusable blocks. And an engine that isn't allowed to know what I track."}
+  - {id: L11, act: loop, emotion: warm, text: "The agent loop is small. About fifty tools. Eight steps, at most."}
+  - {id: L12, act: loop, emotion: tense, text: "The model never writes code. Never SQL. It only proposes data.", say: "The model never writes code. Never S Q L. It only proposes data."}
+  - {id: L13, act: loop, emotion: warm, text: "I say yes once, and it's stored."}
+  - {id: L14, act: loop, emotion: tense, text: "It never does the math either. A deterministic engine computes every number I see."}
+  - {id: L15, act: proof, emotion: excited, text: "My favourite part. Every turn, the model must declare what it did."}
+  - {id: L16, act: proof, emotion: tense, text: "The server checks that against the real tool trace. Claim a save that never happened, and it gets sent back."}
+  - {id: L17, act: proof, emotion: warm, text: "Chat is not the table."}
+  - {id: L18, act: beyond_chat, emotion: warm, optional: true, text: "Memory is small, typed notes that strengthen, weaken, and get archived."}
+  - {id: L19, act: beyond_chat, emotion: warm, text: "Every night, it audits my data. Rules first. Then one small model call. It flags. I decide."}
+  - {id: L20, act: beyond_chat, emotion: warm, optional: true, text: "My morning brief uses no model at all."}
+  - {id: L21, act: trust, emotion: tense, text: "Trust here is architecture. Not a promise."}
+  - {id: L22, act: trust, emotion: tense, text: "The model runs in a subprocess with an allow-listed environment. My database credentials never reach it."}
+  - {id: L23, act: trust, emotion: warm, text: "Every workspace sits behind Postgres row-level security. Secrets are sealed with AES-256.", say: "Every workspace sits behind Postgres row-level security. Secrets are sealed with A E S two fifty-six."}
+  - {id: L24, act: trust, emotion: warm, text: "And it self-hosts on one small VM.", say: "And it self-hosts on one small V M."}
+  - {id: L25, act: built, emotion: excited, text: "The rule isn't a guideline. It's a test."}
+  - {id: L26, act: built, emotion: tense, text: "Put a word like “calorie” in the generic engine, and the tests go red.", say: "Put a word like calorie in the generic engine, and the tests go red."}
+  - {id: L27, act: built, emotion: warm, text: "Coding agents work in this repo with me. The same rule binds them."}
+  - {id: L28, act: cta, emotion: warm, text: "A personal agent isn't a chatbot with your data. It's a system you can read, test, and own."}
+  - {id: L29, act: cta, emotion: excited, text: "Vantage is on my GitHub. Link in the post. Go build yours."}
+
+teaser_cut:   # optional P2: `build --cut teaser` -> out/vantage_linkedin_teaser_4x5.mp4 (about 40 s)
+  lines: [L01, L02, L03, L12, L13, L15, L16, L17, L29]
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Google Flow plates. Full prompt = style_lock + " " + body + " " + negative. flow_prompts.md has them pre-joined.
+# ----------------------------------------------------------------------------------------------------------------------
+flow:
+  url: "https://labs.google/fx/tools/flow"
+  settings: {mode: "Text to Video", aspect: "16:9 landscape", clip_sec: 8, download: "1080p (upscaled) MP4"}
+  models: {default: "Veo 3.1 Lite (5 credits)", hero: "Omni 1.2 Flash (24 credits)"}
+  credit_plan:
+    default_takes_per_scene: 2          # 20 scenes x 2 x 5  = 200
+    hero_extra_take_on_omni: 1          # 4 heroes x 1 x 24  =  96
+    reroll_reserve: 200                 # Veo 3.1 Lite only
+    hard_cap: 700                       # stop and report if reached (about 8 % of the 9,000 available)
+  style_lock: >-
+    Miniature tabletop workshop, macro product-photography look, 90mm macro lens. A bright, airy set with a seamless
+    warm off-white surface and backdrop. Everything is built from smooth matte white modular building blocks with softly
+    rounded edges and no studs. One accent colour: saturated indigo-violet. One secondary accent: soft mint green, used
+    sparingly. Soft natural daylight from the upper left, gentle long shadows, shallow depth of field, subtle film
+    grain. Calm, precise, handcrafted, premium. Slow, smooth, stabilised camera movement.
+  negative: >-
+    No text, no letters, no numbers, no symbols, no logos, no screens, no user interfaces, no human faces. One
+    continuous shot, no cuts.
+  elements:
+    ARM: "a small white desktop robot arm with rounded joints, a two-finger gripper and a thin glowing indigo-violet ring around its wrist"
+    HAND: "a natural adult human hand with a plain charcoal knit sleeve"
+  scenes:
+    - id: 1
+      slug: workshop_hook
+      tier: P0
+      hero: true
+      body: >-
+        A wide establishing shot of a tidy workbench covered with hundreds of identical matte white blocks sorted in
+        neat rows. In the centre stands a small half-built structure of white blocks. Beside it stands a small white
+        desktop robot arm with rounded joints, a two-finger gripper and a thin glowing indigo-violet ring around its
+        wrist, the ring softly pulsing. A natural adult human hand with a plain charcoal knit sleeve enters from the
+        right and sets a single indigo-violet block on top of the structure; as it touches, a soft ripple of violet
+        light travels through the whole structure. Camera: slow push-in from wide to medium. Timing: the hand enters at
+        1.5 seconds, the block is placed by 3.5 seconds, then the ripple and a gentle hold to the end.
+    - id: 2
+      slug: shapes_get_subjects
+      tier: P1
+      body: >-
+        A straight line of eight identical blank matte white blocks on the off-white surface. One after another, from
+        left to right, each block fills from within with a different soft colour of light (violet, mint, warm amber,
+        coral, sky blue) as if liquid light were being poured into it, while its shape stays exactly the same. Camera:
+        slow lateral dolly from left to right, following the colour. Timing: the first block lights at 0.5 seconds,
+        then one more block about every second, still continuing at the end of the shot.
+    - id: 3
+      slug: silos_jars
+      tier: P2
+      body: >-
+        A long white shelf holding seven sealed clear glass jars in a row. Each jar contains a small cluster of matte
+        blocks in one single colour: one jar all coral, one all amber, one all sky blue, one all mint. The lids are
+        closed and nothing connects the jars. Fine dust motes drift in the light. Camera: slow lateral dolly along the
+        shelf at jar height with gentle parallax. Mood: tidy but lonely.
+    - id: 4
+      slug: bluff_ghost
+      tier: P2
+      body: >-
+        Close-up of a white tray with one empty square slot. A small white desktop robot arm with rounded joints, a
+        two-finger gripper and a thin glowing indigo-violet ring around its wrist moves over the slot and mimes placing
+        a block: a faint translucent violet outline of a block flickers into the slot for a moment, then dissolves into
+        fine sparkling dust and drifts away, leaving the slot empty. The wrist ring blinks confidently, as if the job
+        were done. Camera: locked-off close-up with a very slow push-in. Timing: the outline appears at 2 seconds and
+        has dissolved by 4.5 seconds; the slot stays clearly empty to the end.
+    - id: 5
+      slug: own_box_key
+      tier: P2
+      body: >-
+        A small handcrafted light-wood box with a simple brass lock sits on the off-white surface. A natural adult
+        human hand with a plain charcoal knit sleeve lifts the lid: inside, neatly arranged matte white and
+        indigo-violet blocks glow softly. Then the hand gently closes the lid and turns a small brass key in the lock,
+        and a tiny mint-green light beside the lock turns on. Camera: slow arc from the front to a three-quarter view.
+        Timing: the lid opens between 0.5 and 2.5 seconds, the lid is closed by 5 seconds, the key turns at 6 seconds,
+        then hold.
+    - id: 6
+      slug: ribbons_converge
+      tier: P1
+      body: >-
+        Five thin glowing ribbons of light (violet, mint, amber, coral and sky blue) fly in from different edges of the
+        frame, curving gracefully just above the off-white surface, and all flow into one white hub structure made of
+        blocks that stands on a round indigo-violet base plate. With each ribbon that arrives the hub glows a little
+        brighter. Camera: slow descending crane move that ends on a centred, balanced composition of the hub and its
+        base plate. Timing: the first ribbon arrives at 1 second, all five are connected by 5 seconds, then steady
+        gentle pulses of light to the end.
+    - id: 7
+      slug: five_shapes
+      tier: P2
+      body: >-
+        Five small white pedestals in a row, each presenting one simple matte white form: a flat square tile, a long
+        bar, a ring, a cube and an arch. Each form rotates slowly in place. A soft violet light sweeps across them from
+        left to right, briefly outlining each shape. Camera: slow lateral dolly at eye level with shallow depth of
+        field, each shape passing through focus in turn.
+    - id: 8
+      slug: dashboard_wall
+      tier: P1
+      body: >-
+        Dozens of matte white and indigo-violet blocks slide across the surface and rise up, snapping into place on an
+        upright white panel to form an abstract dashboard made only of blocks: a row of bar-chart columns of different
+        heights, a ring shape, and a stepped ascending line. Each block lands with a tiny bounce. Camera: slow push-in,
+        straight on. Timing: the first blocks land at 0.5 seconds, the dashboard is complete by 5.5 seconds, then a
+        soft violet pulse runs across it to the end.
+    - id: 9
+      slug: ghost_block_yes
+      tier: P0
+      hero: true
+      body: >-
+        Medium close-up of a small structure of matte white blocks with one gap in it. A small white desktop robot arm
+        with rounded joints, a two-finger gripper and a thin glowing indigo-violet ring around its wrist carefully
+        lowers a translucent, softly glowing violet outline of a block into the gap, a proposal that is not yet real,
+        and withdraws. Beside the structure sits one round mint-green button. A natural adult human hand with a plain
+        charcoal knit sleeve enters from the right and presses the button once with the index finger. Instantly the
+        translucent outline becomes a solid matte white block that seats with a small click, and a ring of mint light
+        pulses outward. Camera: locked-off with a very slow push-in. Timing: the translucent block is in place by 3
+        seconds, the finger presses at 5 seconds, the block is solid and the pulse fires by 6 seconds, then hold.
+    - id: 10
+      slug: marble_engine
+      tier: P1
+      body: >-
+        A precise marble run built from matte white blocks: small polished indigo-violet glass marbles roll down a
+        track, through a spiral, across a tiny see-saw, and drop one by one into a row of clear tubes, filling them to
+        different heights. The mechanism is purely mechanical, exact and satisfying. At the side stands a small white
+        desktop robot arm with rounded joints and a thin indigo-violet ring around its wrist, idle, the ring dim, only
+        watching. Camera: slow tracking shot following one marble down the run and ending on the tubes.
+    - id: 11
+      slug: arm_declares
+      tier: P1
+      body: >-
+        A small white desktop robot arm with rounded joints, a two-finger gripper and a thin glowing indigo-violet ring
+        around its wrist stands at a small white inspection desk, facing the camera. It raises a small blank mint-green
+        card in its gripper and holds it up steadily, as if making a declaration. A soft spotlight warms the card.
+        Behind it, out of focus, a narrow strip of white paper tape slowly feeds out of a small white machine. Camera:
+        slow push-in from medium to close on the raised card. Timing: the card is fully raised by 2.5 seconds and held
+        still until 5.5 seconds, then the arm slowly lowers it.
+    - id: 12
+      slug: trace_gate
+      tier: P0
+      body: >-
+        Macro shot of a narrow white paper tape feeding out of a small white machine; the tape carries a row of small
+        embossed dots, a purely mechanical record. A thin line of violet light scans along the tape and then across a
+        blank mint-green card lying beside it, comparing the two. The scanning light turns amber, and a small white
+        paddle gently slides the card back across the desk toward a small white robot arm waiting at the edge of the
+        frame. Camera: slow lateral macro dolly along the tape that settles on the card. Timing: the scan runs from 1
+        to 4 seconds, the light turns amber at 4.5 seconds, the card has been pushed back by 6.5 seconds.
+    - id: 13
+      slug: night_audit
+      tier: P1
+      body: >-
+        The same workshop at night, in deep blue ambient light, with long rows of matte white blocks on shelves. A tiny
+        rolling lantern robot with a warm glowing light travels slowly along one row, its light passing over each
+        block. It stops at one block and a small amber flag rises beside that block. The lantern rolls on. By the end,
+        the first pale light of dawn begins to warm the backdrop. Camera: slow tracking shot alongside the lantern.
+        Timing: the flag rises at 4 seconds. Night mood, but the whole image stays clearly visible and well exposed.
+    - id: 14
+      slug: glass_sandbox
+      tier: P0
+      hero: true
+      body: >-
+        A small white desktop robot arm with rounded joints, a two-finger gripper and a thin glowing indigo-violet ring
+        around its wrist works calmly inside a clear glass cube enclosure, assembling a few white blocks. Outside the
+        glass, on a small hook mounted on a white post, hangs a ring of three brass keys, softly lit. The arm pauses,
+        turns and reaches toward the keys; its gripper meets the glass and stops. It returns to its blocks and carries
+        on working. The keys sway very slightly, untouched. Camera: slow arc around the glass cube with the keys in the
+        foreground passing through focus. Timing: the arm reaches at 3 seconds, touches the glass at 4 seconds, and is
+        back at work by 6 seconds.
+    - id: 15
+      slug: one_small_box
+      tier: P2
+      body: >-
+        A single small matte white box, about the size of a paperback book, sits on the tidy off-white workbench beside
+        a small green plant and a plain ceramic mug. One steady indigo-violet light glows on its front. Thin ribbons of
+        violet and mint light flow gently into the back of the box. Morning sunlight moves slowly across the bench.
+        Camera: slow push-in at bench height. Quiet, humble, reliable.
+    - id: 16
+      slug: finale_city
+      tier: P0
+      hero: true
+      body: >-
+        A wide reveal of an entire miniature city built from matte white blocks with indigo-violet accents: towers,
+        bridges and terraces covering the workbench, glowing softly from within. Warm sunrise light spreads from the
+        left. In the foreground a natural adult human hand with a plain charcoal knit sleeve places one last violet
+        block on the nearest tower, then withdraws. Beside the city stands a small white desktop robot arm, its
+        indigo-violet wrist ring softly pulsing. Camera: slow pull-back and rise from the tower to the full city,
+        ending on a calm, balanced wide composition with clean empty space in the upper right. Timing: the block is
+        placed by 2.5 seconds; the rest of the shot is the reveal.
+    - id: 17
+      slug: morning_tray
+      tier: P2
+      body: >-
+        Early morning light. A small white tray carrying three neatly stacked blocks (white, indigo-violet and mint)
+        glides smoothly across the off-white workbench and comes to rest beside a steaming ceramic mug. Steam curls in
+        the sunlight. In the soft-focus background a small white desktop robot arm stands still and dim, at rest.
+        Camera: slow lateral follow of the tray, then settle. Timing: the tray stops at 4 seconds.
+    - id: 18
+      slug: vault_drawers
+      tier: P1
+      body: >-
+        A wall of small identical white drawers in a grid, five wide and four high, each with its own tiny brass lock.
+        A natural adult human hand with a plain charcoal knit sleeve enters with a small brass key, unlocks one drawer
+        and slides it open: inside, indigo-violet blocks glow softly. All the other drawers stay closed. The hand
+        closes the drawer again. Camera: slow push-in toward the open drawer, then hold. Timing: the drawer opens at
+        2.5 seconds and is closed by 6.5 seconds.
+    - id: 19
+      slug: gate_test
+      tier: P0
+      body: >-
+        A slow conveyor of identical blank matte white blocks passes under a small white arch with a soft mint-green
+        light on top. One block arrives carrying a bright blank amber paper tag. As it reaches the arch, the arch light
+        turns red, the conveyor pauses, and a small paddle slides the tagged block off the belt into a side tray. The
+        light returns to mint green and the white blocks continue. Camera: three-quarter view with a slow push-in on
+        the arch. Timing: the tagged block enters at 2 seconds, the light turns red at 3.5 seconds, the block is pushed
+        off by 5 seconds, then the belt resumes.
+    - id: 20
+      slug: glass_box_reveal
+      tier: P1
+      body: >-
+        A compact white machine made of blocks sits under a frosted cover. A natural adult human hand with a plain
+        charcoal knit sleeve lifts the cover away to reveal a clear glass casing: inside, every gear, belt and marble
+        track of the mechanism is visible and gently moving, lit in violet and mint. The hand comes to rest beside it,
+        open and relaxed. Camera: slow push-in toward the visible mechanism. Timing: the cover is lifted away by 3
+        seconds.
+  substitutions:   # if a scene is still rejected after 3 re-rolls, use the listed source instead and record it in flow_manifest.json
+    3: {use: 7, ss: 3.0}
+    4: {use: 11, ss: 0.0}
+    5: {use: 18, ss: 0.0}
+    7: {use: 2, ss: 0.0}
+    15: {use: 6, ss: 4.0}
+    17: {use: 1, ss: 4.0}
+    20: {use: 10, ss: 0.0}
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Google Vids explainer scenes (one project, one silent 60 s export). Exact copy; nothing else may be on screen.
+# Layout rule for every scene: all text inside the top 78 % of the frame (the bottom 240 px is the caption zone).
+# ----------------------------------------------------------------------------------------------------------------------
+vids:
+  url: "https://vids.google.com"
+  project_title: "Vantage LinkedIn explainer scenes"
+  export_file: vids/vantage_explainer_scenes_1080p.mp4
+  scene_map_file: vids/vids_scene_map.json
+  scene_sec: 12
+  rules: ["16:9", "no voiceover", "no music", "no stock footage", "no avatar", "cut between scenes (no transition)",
+          "entrance animations finished by 3.0 s, no exit animations", "alternate ink and paper backgrounds"]
+  scenes:
+    - id: V1
+      background: ink
+      purpose: "the rule (L03) and the callback (L25)"
+      copy:
+        - {role: headline_1, color: white, text: "Code knows shapes."}
+        - {role: headline_2, color: violet_light, text: "Data knows subjects."}
+        - {role: footnote, color: muted, text: "Vantage · the one rule"}
+      animation: "headline_1 fades up at 0.3 s; headline_2 fades up at 1.4 s; footnote at 2.2 s"
+    - id: V2
+      background: paper
+      purpose: "rented assistant vs owned agent (L06)"
+      copy:
+        - {role: left_header, color: muted, text: "A typical assistant"}
+        - {role: left_row_1, color: ink, text: "Talks about your data"}
+        - {role: left_row_2, color: ink, text: "Guesses the numbers"}
+        - {role: left_row_3, color: ink, text: "Says “saved”"}
+        - {role: right_header, color: violet, text: "An agent you own"}
+        - {role: right_row_1, color: ink, text: "Works on stored data"}
+        - {role: right_row_2, color: ink, text: "An engine does the math"}
+        - {role: right_row_3, color: ink, text: "The server checks every claim"}
+      animation: "headers at 0.2 s; rows one pair at a time at 0.8, 1.4 and 2.0 s"
+    - id: V3
+      background: ink
+      purpose: "loop statistics (L11)"
+      copy:
+        - {role: title, color: white, text: "A deliberately small agent loop"}
+        - {role: number_1, color: violet_light, text: "54"}
+        - {role: label_1, color: white, text: "tools in the registry"}
+        - {role: number_2, color: violet_light, text: "8"}
+        - {role: label_2, color: white, text: "steps per turn, at most"}
+        - {role: number_3, color: violet_light, text: "4"}
+        - {role: label_3, color: white, text: "tools in parallel"}
+        - {role: footer, color: mint, text: "propose → check → yes → store"}
+      animation: "title at 0.2 s; the three number tiles at 0.8, 1.4 and 2.0 s; footer at 2.6 s"
+    - id: V4
+      background: paper
+      purpose: "beyond chat (L18)"
+      copy:
+        - {role: title, color: ink, text: "Not everything needs a model"}
+        - {role: card_1_title, color: violet, text: "Typed memory"}
+        - {role: card_1_body, color: ink, text: "strengthen · weaken · archive"}
+        - {role: card_2_title, color: violet, text: "Nightly audit"}
+        - {role: card_2_body, color: ink, text: "rules first, then one model call"}
+        - {role: card_3_title, color: violet, text: "Morning brief"}
+        - {role: card_3_body, color: ink, text: "zero model calls"}
+      animation: "title at 0.2 s; the three cards at 0.8, 1.5 and 2.2 s"
+    - id: V5
+      background: ink
+      purpose: "how it's built (L27)"
+      copy:
+        - {role: title, color: white, text: "How it's built"}
+        - {role: stack, color: violet_light, text: "Node 22 · TypeScript (strict) · PostgreSQL 16 · Vertex AI · MCP"}
+        - {role: stat_1, color: white, text: "379 blocks"}
+        - {role: stat_2, color: white, text: "156 test files"}
+        - {role: stat_3, color: white, text: "11-gate release check, zero tokens"}
+        - {role: footer, color: mint, text: "AGENTS.md: one rule for people and coding agents"}
+      animation: "title at 0.2 s; stack at 0.8 s; stats at 1.4, 1.9 and 2.4 s; footer at 2.9 s"
+  aroll_optional:
+    file: aroll/aroll_close.mp4
+    script: "Vantage is on my GitHub. The link is in the post. Go build yours."
+    notes: "Recorded by Vishnu in the Google Vids recording studio with the teleprompter. 1080p, landscape, eye level, facing a window, looking into the lens. 2-3 takes. If the file exists the build uses it (with its real audio) instead of the cloned L29."
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Local overlays, rendered by render_cards.py as full-frame 1920x1080 RGBA PNGs into cards/png/<id>.png.
+# Safe area: nothing below y = 840 (captions) and nothing within 64 px of the frame edge.
+# Proof cards: every `needle` must be found verbatim in `source` at build time (provenance lint), else the build stops.
+# ----------------------------------------------------------------------------------------------------------------------
+overlays:
+  titles:
+    - {id: T01, type: big, text: "I built my own personal AI agent.", sub: "Here's the architecture."}
+    - {id: T02, type: mark, text: "Vantage", sub: "runs on one rule"}
+    - {id: T03, type: lower, text: "One app per subject"}
+    - {id: T04, type: lower, text: "“Saved.” Nothing was."}
+    - {id: T05, type: phase, kicker: "ARCHITECTURE", text: "One runtime. One database."}
+    - {id: T06, type: lower, text: "Proposes data. Never code. Never SQL."}
+    - {id: T07, type: phase, kicker: "CLAIM vs TRACE", text: "Declared, then verified."}
+    - {id: T08, type: phase, kicker: "TRUST", text: "Enforced in code."}
+    - {id: T09, type: lower, text: "One small VM · PostgreSQL 16 · Caddy"}
+    - {id: T10, type: big, text: "Read it. Test it. Own it.", sub: ""}
+  proof_cards:
+    - id: PC01
+      style: chips
+      path_chip: "README.md · field types"
+      source: README.md
+      needles: ["`number`, `money`, `percent`, `count`, `duration`, `date`, `time`, `choice`, `text`, `boolean`"]
+      show: ["number", "money", "percent", "count", "duration", "date", "time", "choice", "text", "boolean"]
+    - id: PC02
+      style: chips
+      path_chip: "blocks.json · 379 entries"
+      source: apps/health-web/src/blocks.json
+      needles: ["\"ui.kpi@1\"", "\"ui.line-chart@1\"", "\"ui.donut@1\"", "\"ui.ranked-bars@1\"", "\"ui.table@1\"", "\"ui.focus-now@1\""]
+      show: ["ui.kpi@1", "ui.line-chart@1", "ui.donut@1", "ui.ranked-bars@1", "ui.table@1", "ui.focus-now@1"]
+    - id: PC03
+      style: code
+      path_chip: "governance/data-driven-design.md"
+      source: governance/data-driven-design.md
+      needles:
+        - "{\"name\":\"Pages left\",\"unit\":\"pages\",\"expression\":\"total - read\","
+        - "{\"lego\":\"ui.kpi@1\",\"shows\":{\"calculation\":\"Pages left\"},\"period\":\"all\",\"title\":\"Pages left\"}"
+      show:
+        - "{\"name\":\"Pages left\",\"unit\":\"pages\","
+        - " \"expression\":\"total - read\", …}"
+        - ""
+        - "{\"lego\":\"ui.kpi@1\","
+        - " \"shows\":{\"calculation\":\"Pages left\"}, …}"
+      caption: "What the model proposes: data."
+    - id: PC04
+      style: code
+      path_chip: "calculation-run.ts"
+      source: apps/health-web/src/calculation-run.ts
+      needles: ["The expression is read by the tokenizer and parser below. No code is run."]
+      show: ["// The expression is read by the tokenizer", "// and parser below. No code is run."]
+      caption: "The engine computes. The model does not."
+    - id: PC05
+      style: code
+      path_chip: "turn-claim.ts"
+      source: apps/health-web/src/turn-claim.ts
+      needles: ["if (did.has('saved') && !facts.saved) {", "nothing was saved in this turn. A save happens only after the person says yes."]
+      show:
+        - "if (did.has('saved') && !facts.saved) {"
+        - "  // 'The final action says \"saved\", but"
+        - "  //  nothing was saved in this turn.'"
+        - "}"
+      caption: "The claim is checked against the tool trace."
+    - id: PC06
+      style: quote
+      path_chip: "turn-claim.ts"
+      source: apps/health-web/src/turn-claim.ts
+      needles: ["Chat is not the table."]
+      show: ["Chat is not the table."]
+    - id: PC07
+      style: code
+      path_chip: "daily-audit.ts"
+      source: apps/health-web/src/daily-audit.ts
+      needles: ["Stage A — Deterministic Scanner (0 LLM tokens)", "Stage B — 1 Low-Token High-Model Verification Call"]
+      show: ["// Stage A — Deterministic Scanner (0 LLM tokens)", "// Stage B — 1 Low-Token High-Model Verification Call"]
+      caption: "Pending until I approve or dismiss."
+    - id: PC08
+      style: quote_small
+      path_chip: "daily-rhythm.ts"
+      source: apps/health-web/src/daily-rhythm.ts
+      needles: ["Nothing here calls a model."]
+      show: ["Nothing here calls a model."]
+    - id: PC09
+      style: code
+      path_chip: "command-provider.ts"
+      source: apps/builder/src/command-provider.ts
+      needles: ["A model subprocess must never inherit those.", "export const modelChildEnvAllowlist = [", "env: modelChildEnv()"]
+      show:
+        - "// A model subprocess must never inherit those."
+        - "export const modelChildEnvAllowlist = ["
+        - "  'PATH', 'HOME', 'LANG', …"
+        - "];"
+        - "spawn(cmd, args, { env: modelChildEnv() })"
+      caption: "Database credentials stay with the parent process."
+    - id: PC10
+      style: code
+      path_chip: "004-trackers.sql · statement-import.ts"
+      source: governance/personal-stable/004-trackers.sql
+      needles: ["CREATE POLICY personal_tracker_entries ON tracker_entries", "USING (workspace = current_personal_workspace())"]
+      extra_sources:
+        - {source: apps/health-web/src/statement-import.ts, needles: ["createCipheriv('aes-256-gcm', key, iv)"]}
+      show:
+        - "CREATE POLICY personal_tracker_entries"
+        - "  ON tracker_entries"
+        - "  USING (workspace = current_personal_workspace());"
+        - ""
+        - "createCipheriv('aes-256-gcm', key, iv)"
+    - id: PC11
+      style: code
+      path_chip: "tests/no-subject-in-generic-code.test.ts"
+      source: tests/no-subject-in-generic-code.test.ts
+      needles:
+        - "const words = ['kcal', 'protein', 'nutrient', 'meal', 'food', 'weight', 'spend', 'budget', 'calorie'];"
+        - "const allowed: Array<{ file: string; text: string; reason: string }> = [];"
+      show:
+        - "const words = ['kcal', 'protein', 'nutrient',"
+        - "  'meal', 'food', 'weight', 'spend',"
+        - "  'budget', 'calorie'];"
+        - ""
+        - "const allowed = [];   // exceptions: none"
+      caption: "A subject word in generic code fails the suite."
+  diagram:
+    id: AD01
+    panel: "paper panel, 94 % opaque, 1600x700, centred at (960, 430), 28 px radius, soft shadow"
+    steps:
+      - id: AD01a
+        nodes:
+          - {row: 1, items: ["Web / PWA", "Voice", "Telegram", "Siri", "Alexa"], style: "outline chips, muted"}
+          - {row: 2, items: ["HTTP + auth gateway"], style: "ink box"}
+          - {row: 3, items: ["Conversation runtime · 54 tools · guards · claim check"], style: "violet box, white text"}
+        arrows: ["row1 -> row2", "row2 -> row3"]
+      - id: AD01b
+        adds:
+          - {row: 4, items: ["PostgreSQL 16 · row-level security", "Calculation engine", "379 blocks"], style: "ink boxes"}
+          - {row: 4, side: right, items: ["Model subprocess · allow-listed env → Vertex AI"], style: "mint outline box"}
+        arrows: ["row3 -> row4 (all)", "row3 <-> model subprocess"]
+        footnote: "contracts · rows · goals · settings · layouts live in the database, per workspace"
+  end_card:
+    id: EC01
+    panel: "paper panel, 96 % opaque, 1500x620, centred at (960, 440)"
+    elements:
+      - "Vantage mark: violet rounded square (rx 25 %) with a white V, redrawn from apps/health-web/public/favicon.svg (rect fill #5b4fd6; path M7 9.5 16 24 25 9.5h-3.4L16 18.2 10.4 9.5H7z on a 32-unit grid)"
+      - "wordmark: Vantage (ink, 96 px semibold)"
+      - "line: Code knows shapes. Data knows subjects. (violet, 44 px)"
+      - "url: github.com/vishnunarayanvenugopal/Vantage (ink, 40 px mono)"
+      - "credit, 22 px muted: Voice: my own, cloned locally · Visuals: Google Flow + Google Vids · Music: see post"
+  captions:
+    max_chars_per_line: 38
+    max_lines: 2
+    chunk_words: [3, 7]
+    timing: "mlx_whisper word timestamps per final line WAV, aligned to `text`; fallback: split the line's duration in proportion to character count"
+    style_16x9: "white 46 px semibold on an ink pill at 86 % opacity, 22 px radius, centred, baseline band y 900-1010"
+    style_4x5: "white 60 px semibold, centred in the lower band, current chunk only; key words in violet_light are NOT required"
+  feed_4x5_layout:
+    canvas: [1080, 1350]
+    background: ink
+    header: {y: [0, 250], title: "I built my own personal AI agent.", sub: "Vantage · the architecture, in about two and a half minutes", accent_bar: "violet, 8x120 px, left of the title"}
+    picture: {x: 0, y: 250, w: 1080, h: 608, source: "clean 16:9 master without captions"}
+    captions: {y: [880, 1230]}
+    footer: {y: 1290, text: "github.com/vishnunarayanvenugopal/Vantage", color: muted}
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Timeline groups (voice-driven, same model as build_promo_v3.py). One overlay per shot at most.
+# src: flow:<n> | vids:<id> | aroll.  ss: seconds into the source (for vids: seconds after that scene's start).
+# cont: true -> ss continues where the previous shot of the same source ended (ss_prev + dur_prev * speed_prev).
+# fixed: seconds, or "Lxx" (= that line's beat: final duration + gap), or omitted (shares the rest by weight w).
+# overlay: {id, off, dur}  -> starts `off` s after the shot start; dur 99 = until the shot ends.
+# ----------------------------------------------------------------------------------------------------------------------
+groups:
+  - {id: g01, lines: [L01], pre: 0.4, shots: [{src: "flow:1", ss: 0.0, overlay: {id: T01, off: 0.15, dur: 3.6}}]}
+  - {id: g02, lines: [L02], shots: [{src: "flow:2", ss: 0.0, overlay: {id: T02, off: 0.3, dur: 99}}]}
+  - {id: g03, lines: [L03], post: 0.5, shots: [{src: "vids:V1", ss: 0.7, zoom: true}]}
+  - {id: g04, lines: [L04], shots: [{src: "flow:3", ss: 0.0, overlay: {id: T03, off: 0.4, dur: 3.0}}]}
+  - {id: g05, lines: [L05], shots: [{src: "flow:4", ss: 0.0, overlay: {id: T04, off: 2.8, dur: 99}}]}
+  - {id: g06, lines: [L06], shots: [{src: "flow:5", ss: 0.0, fixed: 2.4}, {src: "vids:V2", ss: 0.7, zoom: true}]}
+  - {id: g07, lines: [L07], shots: [{src: "flow:2", ss: 4.4, overlay: {id: T05, off: 0.1, dur: 99}}]}
+  - id: g08
+    lines: [L08]
+    shots:
+      - {src: "flow:6", ss: 0.0, fixed: 1.6}
+      - {src: "flow:6", cont: true, w: 1.0, overlay: {id: AD01a, off: 0.0, dur: 99}}
+      - {src: "flow:6", cont: true, w: 1.0, overlay: {id: AD01b, off: 0.0, dur: 99}}
+  - {id: g09, lines: [L09], shots: [{src: "flow:7", ss: 0.0, speed: 0.85, overlay: {id: PC01, off: 1.4, dur: 99}}]}   # speed lowered 1.0->0.85 (build: 8 s plate, 9.0 s line)
+  - {id: g10, lines: [L10], shots: [{src: "flow:8", ss: 0.0, overlay: {id: PC02, off: 0.3, dur: 4.4}}]}
+  - {id: g11, lines: [L11], shots: [{src: "vids:V3", ss: 0.0, zoom: true}]}
+  - id: g12
+    lines: [L12, L13]
+    shots:
+      - {src: "flow:9", ss: 0.0, speed: 0.9, fixed: L12, overlay: {id: T06, off: 0.8, dur: 99}}
+      - {src: "flow:9", cont: true, speed: 0.9, overlay: {id: PC03, off: 0.2, dur: 99}}
+  - {id: g13, lines: [L14], shots: [{src: "flow:10", ss: 0.0, overlay: {id: PC04, off: 1.8, dur: 99}}]}
+  - {id: g14, lines: [L15], shots: [{src: "flow:11", ss: 0.0, overlay: {id: T07, off: 0.2, dur: 3.2}}]}
+  - {id: g15, lines: [L16], shots: [{src: "flow:12", ss: 0.0, speed: 0.9, overlay: {id: PC05, off: 2.4, dur: 99}}]}
+  - {id: g16, lines: [L17], post: 0.4, shots: [{src: "flow:11", ss: 5.0, overlay: {id: PC06, off: 0.0, dur: 99}}]}
+  - {id: g17, lines: [L18], optional: true, shots: [{src: "vids:V4", ss: 0.0, zoom: true}]}
+  - {id: g18, lines: [L19], shots: [{src: "flow:13", ss: 0.0, speed: 0.85, overlay: {id: PC07, off: 2.0, dur: 99}}]}   # speed lowered 1.0->0.85 (build: 8 s plate, 9.4 s line)
+  - {id: g19, lines: [L20], optional: true, shots: [{src: "flow:17", ss: 0.0, overlay: {id: PC08, off: 0.4, dur: 99}}]}
+  - {id: g20, lines: [L21], shots: [{src: "flow:5", ss: 4.2, speed: 0.85, overlay: {id: T08, off: 0.1, dur: 99}}]}   # speed lowered 1.0->0.85 (build: ss 4.2 + 4.4 s line overruns 8 s plate)
+  - {id: g21, lines: [L22], shots: [{src: "flow:14", ss: 0.0, overlay: {id: PC09, off: 1.6, dur: 99}}]}
+  - {id: g22, lines: [L23], shots: [{src: "flow:18", ss: 0.0, speed: 0.85, overlay: {id: PC10, off: 1.2, dur: 99}}]}   # speed lowered 1.0->0.85 (build: 8 s plate, 9.2 s line)
+  - {id: g23, lines: [L24], shots: [{src: "flow:15", ss: 0.0, overlay: {id: T09, off: 0.4, dur: 99}}]}
+  - {id: g24, lines: [L25], shots: [{src: "vids:V1", ss: 5.0, zoom: true}]}
+  - {id: g25, lines: [L26], shots: [{src: "flow:19", ss: 0.0, overlay: {id: PC11, off: 1.0, dur: 99}}]}
+  - {id: g26, lines: [L27], shots: [{src: "vids:V5", ss: 0.0, zoom: true}]}
+  - {id: g27, lines: [L28], shots: [{src: "flow:20", ss: 0.0, speed: 0.95, overlay: {id: T10, off: 3.6, dur: 99}}]}
+  - {id: g28, lines: [L29], post: 3.2, shots: [{src: "flow:16", ss: 0.0, speed: 0.9, overlay: {id: EC01, off: 1.2, dur: 99}}],
+     aroll_variant: "if aroll/aroll_close.mp4 exists: g28a = the A-roll (its own audio, L29 TTS muted), then g28b = flow:16 for 4.0 s with EC01 from 0.3 s"}
+
+# ----------------------------------------------------------------------------------------------------------------------
+audio:
+  music:
+    primary: /Users/vishnunarayanvenugopal/Desktop/VidX/assets/music_vault/scott_buckley_signal_to_noise_nomelody.wav
+    fallback: /Users/vishnunarayanvenugopal/Desktop/VidX/assets/music_library/conversational_lofi_86bpm.wav
+    license_file: /Users/vishnunarayanvenugopal/Desktop/VidX/assets/music_vault/LICENSES.json
+    start_offset_sec: 20.0
+    level_under_voice_lu: -17        # music integrated loudness = voice bus loudness - 17 LU before ducking
+    swell_points: [g07, g28]         # +4 dB over 1.2 s at the start of these groups, back down after 2.5 s (g28: stays up to the end)
+    fade_in_sec: 1.2
+    fade_out_sec: 2.5
+  duck: "sidechaincompress=threshold=0.018:ratio=7:attack=35:release=900:makeup=1:level_sc=1 (as in build_promo_v3.py)"
+  master: {integrated_lufs: -14.0, tolerance_lu: 0.5, true_peak_max_dbtp: -1.5, method: "two-pass loudnorm, linear=true, then alimiter=limit=0.84"}
+  flow_and_vids_audio: discard
+
+qa:
+  duration_window_sec: [125, 170]
+  duration_vs_timeline_tolerance_sec: 0.15
+  format_16x9: {w: 1920, h: 1080, fps: "30/1", codec: h264, audio: "aac 48 kHz stereo"}
+  format_4x5: {w: 1080, h: 1350, fps: "30/1", codec: h264}
+  loudness: {lufs: -14.0, tol: 0.5, tp_max: -1.5}
+  black_segments: 0            # blackdetect=d=0.04:pic_th=0.98:pix_th=0.10
+  frozen_segments: 0           # freezedetect=n=-55dB:d=0.5 on the clean master (before captions)
+  placeholder_hits: 0
+  banned_strings: ["not generated", "animatic", "stub", "placeholder", "todo", "lorem", ".mp4", "tbd", "xxx", "scene_", "untitled",
+                   "click to add", "your text", "insert ", "sample text", "open source", "lego"]
+  banned_strings_exempt: {lego: [PC03]}     # verbatim JSON key from the repo
+  secret_patterns: ["AIza[0-9A-Za-z_-]{20,}", "gh[pousr]_[0-9A-Za-z]{20,}", "[0-9a-f]{40,}", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[a-z]{2,}",
+                    "\\b\\d{1,3}(\\.\\d{1,3}){3}\\b", "https?://(?!github\\.com/vishnunarayanvenugopal/Vantage)"]
+  provenance: "every proof-card needle found verbatim in its source file"
+  facts_recheck: "every facts[].recheck passes against the Vantage working tree"
+  flow_scenes_used: "all 20 (minus scenes belonging only to trimmed optional groups, minus recorded substitutions)"
+  vids_scenes_used: "all 5 (V4 may be absent only if g17 was trimmed)"
+  voice: {lines: 29, refs_used: 3, min_readback: 0.90, line_lufs_worst_err: 0.5, final_mix_readback_min: 0.92}
+  captions: {max_chars_per_line: 38, max_lines: 2, coverage: "every spoken word appears in exactly one caption chunk"}
+  contact_sheets: "16 frames (4x4) for 16:9; 12 frames (4x3) for 4:5; timestamps burned into each tile"
+  visual_review: "the executor opens both contact sheets and the Vids contact sheet and confirms: no stray text in Flow plates, Vids copy matches vids.scenes[].copy exactly, no overlay inside the caption zone"
+
+# ----------------------------------------------------------------------------------------------------------------------
+tasks:
+  - id: T0
+    name: preflight
+    worker: haiku
+    owns: [build/preflight.json]
+    depends: []
+  - id: T1
+    name: flow_generation
+    worker: browser_agent
+    owns: ["flow_clips/**"]
+    depends: []
+  - id: T2
+    name: vids_scenes
+    worker: browser_agent
+    owns: ["vids/**"]
+    depends: []
+  - id: T2b
+    name: aroll_close_optional
+    worker: human
+    owns: ["aroll/**"]
+    depends: []
+  - id: T3
+    name: cards_renderer
+    worker: haiku
+    owns: [render_cards.py, "cards/**"]
+    depends: []
+  - id: T4
+    name: build_script
+    worker: haiku
+    owns: [build_vantage_linkedin.py, "build/**", "out/**"]
+    depends: []
+  - id: T5
+    name: plan_lint_tests
+    worker: haiku
+    owns: ["tests/**"]
+    depends: []
+  - id: T6
+    name: voice_run
+    worker: haiku
+    owns: ["build/vo_cache/**", "build/vo_final/**", build/voice_manifest.json, build/voice_finalize.json]
+    depends: [T4, T5]
+  - id: T7
+    name: assemble_and_qa
+    worker: haiku
+    owns: ["out/**", "build/work/**", "build/shots/**"]
+    depends: [T1, T2, T3, T6]
+  - id: T8
+    name: post_copy_final_check
+    worker: haiku
+    owns: [linkedin_post.md]
+    depends: [T7]
+
+# ----------------------------------------------------------------------------------------------------------------------
+linkedin:
+  post_file: linkedin_post.md
+  video_title: "I built my own personal AI agent. Here's the architecture."
+  upload: "native video, the 4:5 file, with out/vantage_linkedin.srt as captions"
+  hashtags: ["#AIAgents", "#PersonalAI", "#AgenticAI", "#SoftwareArchitecture", "#TypeScript", "#PostgreSQL", "#LLM", "#BuildInPublic"]
+  music_credit: "Music: \"Signal To Noise\" by Scott Buckley, CC BY 4.0."
+  before_posting: ["open the repo URL signed-out and confirm it is public", "do not call the project open source (no LICENSE file)"]
+
+cover_optional:
+  file: cards/png/cover_4x5.jpg
+  size: [1080, 1350]
+  elements: ["title T01 text", "Vantage mark", "inset: /Users/vishnunarayanvenugopal/Desktop/Vantage/docs/assets/vantage-hero.jpg (illustrative render from the README, not a screen capture)"]

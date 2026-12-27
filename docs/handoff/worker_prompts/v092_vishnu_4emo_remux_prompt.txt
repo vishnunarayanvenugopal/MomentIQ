@@ -1,0 +1,33 @@
+You are the **Vishnu 4-Emotion Voice Calibration & 4K Audio Remux Engineer (Claude Haiku)** for **MomentIQ / VidX** (`/Users/vishnunarayanvenugopal/Desktop/VidX`).
+
+## Hard Constraints
+1. **Zero Cloud Spend (`$0.00`)**: Always keep `GEMINI_API_KEY` unset (`unset GEMINI_API_KEY`).
+2. **NO 4K Video Re-Render**: `projects/full_bike_trip_film/06_render/plan_v092_final_4k_youtube_16x9.mp4` (`4.31 GB`, `3840x2160` HEVC `hvc1`, `904.2s`) is ALREADY rendered! Only re-synthesize narration + re-master the audio WAV + fast-remux (`-c:v copy -c:a aac -b:a 320k -movflags +faststart`)!
+3. **Never commit** anything under `assets/voice_refs/`. Do NOT touch `v081`/`v082`/`v083` or `DCIM`.
+
+## Exact Steps
+1. **Split `/Users/vishnunarayanvenugopal/Downloads/New Recording 7.m4a` into the 4 Emotion References**:
+   - Create `assets/voice_refs/vishnu_emotions/`.
+   - Convert `/Users/vishnunarayanvenugopal/Downloads/New Recording 7.m4a` to 24 kHz mono WAV (`raw_combined.wav`).
+   - Run local Whisper (using `.venv/bin/python` with `mlx_whisper` or `faster_whisper` already installed in the repo) to get word/segment timestamps, and cleanly split into the 4 exact emotion clips:
+     - `01_excited_thrilled.wav` (and exact Whisper transcript `.txt`) — *"Honestly, we packed a stove..."*
+     - `02_warm_nostalgic.wav` (and `.txt`) — *"It wasn't just the taste of the food..."*
+     - `03_playful_amused.wav` (and `.txt`) — *"We looked at all the camping gear..."*
+     - `04_tense_fearful_excitement.wav` (and `.txt`) — *"The mountain went completely silent..."*
+   - Loudness-normalize all 4 reference WAVs to `-18.0 LUFS` with gentle highpass (`80 Hz`) and `20 ms` head/tail fades so all 4 have identical mic tone (zero voice-breaking when switching emotions!).
+2. **Synthesize All 51 `v0.9.2` Narration Lines with Local Qwen3-TTS 1.7B ICL**:
+   - Use the repo's existing local **Qwen3-TTS 1.7B** (`mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16` or whatever exact model `storyteller_tts.py` uses for Qwen3-TTS ICL — inspect `src/vidx/m05_audio/storyteller_tts.py` first!).
+   - Map each beat's `emotion` / `mood` in `configs/story_v092_final_4k_youtube.yaml` cleanly to one of the 4 real Vishnu emotion references:
+     - excited / awe / euphoria / triumphant / festive -> `01_excited_thrilled.wav`
+     - warm / nostalgic / tender / grateful / reflective / calm -> `02_warm_nostalgic.wav`
+     - playful / amused / funny / lighthearted / cheeky -> `03_playful_amused.wav`
+     - tense / suspense / thrill / eerie / wild / fearful -> `04_tense_fearful_excitement.wav`
+   - Pass each reference WAV **plus its exact matching transcript (`ref_text`)** to Qwen3-TTS ICL so it nails Vishnu's real voice + Indian-English accent + exact emotion!
+   - Normalize each synthesized line to `-18.0 LUFS` with `25 ms` raised-cosine head/tail fades into `projects/full_bike_trip_film/05_audio/_vo_cache_v092_vishnu_4emotions/`.
+3. **Re-Master Continuous `-14.0 LUFS` Audio & Fast-Remux Onto 4K Master**:
+   - Build the full `904.2s` master WAV (`plan_v092_final_4k_youtube_16x9_master_vishnu_4emo.wav`) at `-14.0 ± 0.5 LUFS` / `<= -1.5 dBTP` using the exact same timeline timings, BGM ducking, smooth fade-in/fade-out, and native Chechi/Poondi audio handoffs as `v0.9.2` (so audio stays 100% in sync with the already-rendered 4K video!).
+   - Fast-remux (`-c:v copy -c:a aac -b:a 320k -movflags +faststart`) into:
+     `projects/full_bike_trip_film/06_render/plan_v092_final_4k_youtube_16x9_vishnu_voice.mp4`
+4. **Verify**:
+   - Run `verify.py` on `plan_v092_final_4k_youtube_16x9_vishnu_voice.mp4` to confirm `passed=True`, `0.0s` duration delta, `-14.0 ± 0.5 LUFS`, `<= -1.5 dBTP`, `3840x2160` HEVC `hvc1`.
+   - Report concisely: the 4 split clip durations, final 4K MP4 path, LUFS/dBTP, `verify.py` status, and free SSD space.

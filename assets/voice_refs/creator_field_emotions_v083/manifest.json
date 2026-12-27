@@ -1,0 +1,102 @@
+{
+  "version": "v0.8.3",
+  "speaker": "Vishnu (DJI Mic Mini, single-speaker Indian English)",
+  "gates": {
+    "snr_db_min": 20.0,
+    "duration_sec": [
+      3.0,
+      12.5
+    ],
+    "min_words": 5,
+    "turbo_vs_small_wer_max": 0.12,
+    "avg_logprob_min": -0.6,
+    "mfcc_cosine_min_vs_field_anchor": 0.94,
+    "xvec_vs_youtube_min": 0.88,
+    "xvec_vs_field_anchor_min": 0.965,
+    "xvec_min_window_cosine": 0.93,
+    "ground_truth": [
+      "exp_ref_dawn_anticipation_1_1x.wav",
+      "exp_ref_gritty_tired_honesty_1_1x.wav",
+      "exp_ref_hushed_wonder_tension_1_1x.wav",
+      "exp_ref_midnight_campfire_intimacy_1_1x.wav",
+      "exp_ref_open_road_euphoria_1_1x.wav",
+      "exp_ref_warm_smiling_gratitude_1_1x.wav"
+    ]
+  },
+  "references": {
+    "gritty_tired_honesty": {
+      "wav": "field_gritty_tired_honesty.wav",
+      "ref_text": "Yeah, so I'm not really I don't know anything about.",
+      "ref_text_whisper_verbatim": "Yeah, so I'm not really I don't know anything about",
+      "dur_sec": 5.35,
+      "snr_db": 42.5,
+      "forensics_snr_db": 44.7,
+      "f0_med_hz": 149.5,
+      "span_st": 9.11,
+      "wpm": 117.6,
+      "speaker_cos_mfcc_vs_youtube": 0.9222,
+      "speaker_cos_mfcc_vs_field_anchor": 0.9838,
+      "speaker_cos_xvec_vs_youtube": 0.9545,
+      "speaker_cos_xvec_vs_field_anchor": 0.9876,
+      "speaker_min_window_xvec": 0.9714,
+      "asr_agreement_wer": 0.1,
+      "asr_avg_logprob": -0.465,
+      "source": "projects/voice_lab/04_mined_trip_emotions/emo_20251225_200_120.0s_f0_151hz_snr_26db.wav",
+      "source_ss_sec": 0.0,
+      "origin": "voice_lab_04_mined_trip",
+      "mood_fit_distance": 0.9,
+      "selection_basis": "prosody-band fit to _MOOD_PROSODY_TARGETS among verified clips (content is field chatter, not scripted emotion)"
+    },
+    "hushed_wonder_tension": {
+      "wav": "field_hushed_wonder_tension.wav",
+      "ref_text": "Continued like we were just blindly going so I found two guys who told.",
+      "ref_text_whisper_verbatim": "continued like we were just blindly going so i found two guys who told",
+      "dur_sec": 5.75,
+      "snr_db": 41.5,
+      "forensics_snr_db": 42.8,
+      "f0_med_hz": 147.6,
+      "span_st": 10.78,
+      "wpm": 152.7,
+      "speaker_cos_mfcc_vs_youtube": 0.9505,
+      "speaker_cos_mfcc_vs_field_anchor": 0.9786,
+      "speaker_cos_xvec_vs_youtube": 0.9565,
+      "speaker_cos_xvec_vs_field_anchor": 0.9919,
+      "speaker_min_window_xvec": 0.9799,
+      "asr_agreement_wer": 0.0,
+      "asr_avg_logprob": -0.413,
+      "source": "projects/voice_lab/04_mined_trip_emotions/emo_20251222_071_216.3s_f0_148hz_snr_24db.wav",
+      "source_ss_sec": 0.0,
+      "origin": "voice_lab_04_mined_trip",
+      "mood_fit_distance": 1.39,
+      "selection_basis": "prosody-band fit to _MOOD_PROSODY_TARGETS among verified clips (content is field chatter, not scripted emotion)"
+    },
+    "midnight_campfire_intimacy": {
+      "wav": "field_midnight_campfire_intimacy.wav",
+      "ref_text": "So we stayed one day because it got late.",
+      "ref_text_whisper_verbatim": "So we stayed one day because it got late",
+      "dur_sec": 4.35,
+      "snr_db": 41.6,
+      "forensics_snr_db": 46.3,
+      "f0_med_hz": 153.9,
+      "span_st": 14.33,
+      "wpm": 131.7,
+      "speaker_cos_mfcc_vs_youtube": 0.9162,
+      "speaker_cos_mfcc_vs_field_anchor": 0.9764,
+      "speaker_cos_xvec_vs_youtube": 0.9549,
+      "speaker_cos_xvec_vs_field_anchor": 0.9879,
+      "speaker_min_window_xvec": 0.9769,
+      "asr_agreement_wer": 0.0,
+      "asr_avg_logprob": -0.485,
+      "source": "projects/voice_lab/04_mined_trip_emotions/emo_20251225_201_130.0s_f0_157hz_snr_20db.wav",
+      "source_ss_sec": 0.0,
+      "origin": "voice_lab_04_mined_trip",
+      "mood_fit_distance": 2.0,
+      "selection_basis": "prosody-band fit to _MOOD_PROSODY_TARGETS among verified clips (content is field chatter, not scripted emotion)"
+    }
+  },
+  "moods_without_verified_field_ref": [
+    "warm_smiling_gratitude",
+    "dawn_anticipation",
+    "open_road_euphoria"
+  ]
+}

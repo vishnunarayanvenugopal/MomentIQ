@@ -1,0 +1,27 @@
+You are the `v0.9.2` Final 4K YouTube Master Implementation Engineer (Claude Haiku) for **MomentIQ / VidX** (`/Users/vishnunarayanvenugopal/Desktop/VidX`).
+
+## Hard Constraints
+1. **Zero Cloud Spend (`$0.00`)**: Always keep `GEMINI_API_KEY` unset (`unset GEMINI_API_KEY`).
+2. **Disk Floor (`>= 10 GiB` free)**: First delete ONLY the superseded `v090` render artifacts (`projects/full_bike_trip_film/06_render/plan_v090_full_6ch_film_1_1x_16x9.mp4` and `projects/full_bike_trip_film/05_audio/plan_v090_full_6ch_film_1_1x_16x9_master.wav`) to reclaim ~2 GiB before 4K rendering. NEVER touch `/Users/vishnunarayanvenugopal/Desktop/DCIM`, `v08_baseline_backup/`, or any `plan_v081_*`, `plan_v082_*`, `plan_v083_*`, or `plan_v091_*` files.
+3. **Preserve Repo Tests**: Do not break existing `pytest` tests. Do not run `git commit` yet.
+
+## Exact Steps
+1. **Read Claude Fable's Review**:
+   Read `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/fable_v092_final_story_review.md`.
+2. **Create `configs/story_v092_final_4k_youtube.yaml`**:
+   - Start from `configs/story_v091_feelgood_6ch_film.yaml`.
+   - Apply Fable's concrete fixes:
+     - Apply Fable's replacement narration lines to eliminate repetition tics (`whole`, `pure`, `grinning`, duplicate `a thousand laughs`) and fix the story-to-visual mismatches (especially Ch.6 and coconut/Poondi transitions).
+     - Fix the 3 live-audio collisions (tent-staking chat, Chechi talking, Santa party music), improve the Chechi handoff (fade score out under her laugh), let Poondi party music rise cleanly in sync, and merge Ch.4's heartbeat runs so it pays off on the gaur.
+     - Keep smooth, connected narration flow with gentle fade-in / fade-out across video cuts.
+3. **Wire `Chatterbox-Turbo (neutral)` for `v0.9.2` Narration**:
+   - Inspect `projects/momentiq_tech_explainer/voice_lab_chatterbox/gen.py` to see the exact `mlx-audio` Chatterbox-Turbo invocation and reference WAV (`creator_youtube_1_1x/exp_ref_open_road_euphoria_1_1x.wav`) that the user just approved!
+   - Synthesize all `v0.9.2` narration lines using **Chatterbox-Turbo (neutral)** via `projects/momentiq_tech_explainer/voice_lab_chatterbox/.venv/bin/python` into a dedicated `v092` VO cache (`projects/full_bike_trip_film/05_audio/_vo_cache_v092_chatterbox_turbo/`), normalizing each line cleanly to `-18 LUFS` with smooth `25ms` head/tail fades so voice flows connectedly over video with zero abrupt cuts or loudness jumps.
+4. **Build & Render Final 4K (`3840×2160`) YouTube Master**:
+   - Render `projects/full_bike_trip_film/06_render/plan_v092_final_4k_youtube_16x9.mp4`:
+     - Resolution: **`3840×2160` (4K UHD)**, `30 fps`, explicit `bt709` color tags, `hevc_videotoolbox` at `40 Mbps` (`-tag:v hvc1` for YouTube/QuickTime compatibility; fallback to `h264_videotoolbox` 50 Mbps if needed).
+     - Audio: Mastered continuous `-14.0 ± 0.5 LUFS` / `<= -1.5 dBTP` with connected voice flow, smooth BGM fade-in/fade-out, and Whisper word-aligned captions.
+5. **Verify & Contact Sheet**:
+   - Run `verify.py` and `edit_judge.py` on `plan_v092_final_4k_youtube_16x9.mp4`.
+   - Save a 12-frame visual contact sheet to `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/v092_final_4k_contact_sheet.jpg`.
+   - Report concisely: final MP4 path, resolution/codec/bitrate, file size, exact duration, LUFS, gate results, and remaining free SSD space.

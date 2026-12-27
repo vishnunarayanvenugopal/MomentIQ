@@ -1,0 +1,422 @@
+# MomentIQ / VidX — Fully Animated Technical Explainer (single source of truth)
+#
+# Consumed by `assemble_explainer.py` (same folder).  Everything the stitcher needs is here:
+# narration (display + spoken form), Google Flow (Veo) prompts, overlay copy and timing, audio and render settings.
+#
+#   uv run python projects/momentiq_tech_explainer/assemble_explainer.py --export-prompts   # veo_prompts.md
+#   uv run python projects/momentiq_tech_explainer/assemble_explainer.py --plan-only        # timing table, no render
+#   uv run python projects/momentiq_tech_explainer/assemble_explainer.py --vo draft         # stitcher test (`say` voice)
+#   uv run python projects/momentiq_tech_explainer/assemble_explainer.py                    # real 1.10x Vishnu voice
+#
+# Timing model: every overlay `at` is a FRACTION of that scene's narration (0.0 = first word, 1.0 = last word), so
+# overlays stay locked to the voice whatever the synthesized length turns out to be.
+
+title: "How MomentIQ turned 200 GB of raw 360° footage into a documentary — for $0.00"
+slug: momentiq_tech_explainer
+output: momentiq_tech_explainer_1080p.mp4
+runtime_window_sec: [150, 210]        # 2.5 - 3.5 minutes; the final build fails closed outside this window
+
+render:
+  width: 1920
+  height: 1080
+  fps: 30
+  crossfade_sec: 0.5                  # `xfade=fade` between scenes (dissolve only: the HUD is baked into each scene)
+  lead_in_sec: 0.6                    # picture lands before the voice starts
+  tail_sec: 1.1                       # breath after the last word (includes the 0.5 s crossfade overlap)
+  scene_bitrate: 20M                  # per-scene intermediates (h264_videotoolbox)
+  final_bitrate: 12M
+  veo_speed: 1.0                      # < 1.0 = slow motion on the Veo plates
+  motion_interpolation: false         # true = `minterpolate` 24 -> 30 fps (slow, smoother)
+  fallback_show_pending_tag: true     # fallback cards carry an "ANIMATIC PLATE" strip
+
+audio:
+  target_lufs: -14.0
+  true_peak_dbtp: -1.5
+  lufs_tolerance: 0.6
+  whoosh: true                        # soft air whoosh on every scene change
+  bgm:
+    # First existing file wins.  Any audio file dropped into `projects/momentiq_tech_explainer/bgm/` overrides this list.
+    # If nothing exists the stitcher synthesizes a 112 BPM pluck/pad bed so the build never blocks.
+    candidates:
+      - assets/music_library/highway_ride_pulse_108bpm.wav     # repo-generated synth pulse, no attribution needed
+      - assets/music_library/cinematic_ride_108bpm.wav
+    entry_sec: 0.0
+    bed_lufs: -21.0                   # un-ducked level in the gaps
+    duck_threshold: 0.03              # sidechaincompress keyed by the narration (~ -10 dB under the voice)
+    duck_ratio: 8
+    duck_attack_ms: 20
+    duck_release_ms: 600
+
+voice:
+  engine: qwen3_creator               # local Qwen3-TTS 1.7B (MLX) + Vishnu 1.10x references / QLoRA
+  speed: "1.1x"
+  required_engine_prefix: "qwen3_1.7b_vishnu_1.1x"   # final builds fail closed on any other engine
+  draft_wpm: 150
+
+rail_labels: [HOOK, "200 GB", "LENS + GYRO", "4-DIR CRAWL", "ASR + VLM", STORY, VOICE, GATES, FILM, "$0.00"]
+
+veo:
+  model: "Veo 3.1 (Google Flow) · 16:9 landscape · 8 s · 1 output per prompt · download 1080p"
+  style: >-
+    Stylized 3D motion-graphics animation with a premium dark-mode look: a deep midnight-navy void with a faint
+    horizon glow, soft volumetric light, frosted-glass translucent panels with thin glowing edges, and smooth rounded
+    matte shapes in the friendly simplified style of a science-explainer cartoon, lit like a high-end product keynote.
+    Limited palette of electric cyan, warm amber and soft violet on near-black navy. Shallow depth of field, a few
+    slow floating dust particles, one slow smooth continuous camera move, 16:9 widescreen.
+  composition: >-
+    The main subject sits in the centre-left of the frame; the right third of the frame stays dark, calm, softly out
+    of focus and uncluttered.
+  negative: >-
+    Absolutely no text, no letters, no numbers, no symbols, no logos, no captions, no subtitles, no interface labels
+    and no watermarks anywhere in the frame. No human faces. No dialogue, no voice-over.
+
+scenes:
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_01
+    arc: "Hook"
+    rail: 0
+    kicker: "COLD OPEN"
+    badge: "ONE RIDE · ONE YEAR AGO"
+    headline: "200 GB of raw 360° footage."
+    subline: "Too much to ever edit by hand. So I built an AI director."
+    accent: cyan
+    mood: dawn_anticipation
+    lead_in_sec: 1.2
+    narration: >-
+      One year ago, I rode a motorcycle across five summits in South India, with a 360° camera recording everything.
+      I came home with 200 GB of raw footage. Too much to ever edit by hand. So I built an AI director.
+    tts_text: >-
+      One year ago, I rode a motorcycle across five summits in South India, with a three-sixty camera recording
+      everything. I came home with two hundred gigabytes of raw footage. Too much to ever edit by hand.
+      So I built an AI director.
+    stat: {at: 0.50, kind: number, from: 0.0, to: 200.66, decimals: 2, unit: "GB", label: "raw Insta360 footage · December 2025"}
+    callouts:
+      - {at: 0.12, tag: "5 summits · South India", title: "One unplanned motorcycle trip", detail: "Wayanad, Ooty, Kinnakorai, Kodaikanal, Poondi."}
+      - {at: 0.36, tag: "Insta360 X5 · dual fisheye", title: "Everything, in every direction", detail: "About four hours of raw 360° video."}
+      - {at: 0.88, tag: "MomentIQ / VidX", title: "An AI director, not an editor", detail: "It finds the story. I approve it."}
+    veo:
+      extend: pingpong
+      visual_intent: "A tiny toy-like motorcycle rides a glowing ribbon road over five rounded peaks; a 360° ring pulses from its camera while amber data cubes trail behind and pile into a cloud."
+      prompt: >-
+        A small toy-like adventure motorcycle with a helmeted rider, dark visor closed, rides along a glowing ribbon
+        road that winds over five rounded low-poly mountain peaks floating in the void. A tiny spherical camera on a
+        short pole behind the rider sends out a soft cyan ring of light that expands in every direction, once per
+        second. As the motorcycle rides, small glowing amber glass cubes stream out behind it and drift upward,
+        gathering into a slowly growing cloud of cubes above the mountains. Camera: slow sideways tracking shot with
+        a gentle push-in.
+
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_02
+    arc: "The 200 GB Problem"
+    rail: 1
+    kicker: "THE PROBLEM"
+    badge: "TOO BIG TO EDIT · TOO BIG TO UPLOAD"
+    headline: "353 files of fisheye circles, and a nearly full laptop."
+    subline: "One rule: everything runs locally."
+    accent: amber
+    mood: dawn_anticipation
+    narration: >-
+      The problem? 353 files, and every clip is two fisheye circles, not a video you can watch. My laptop had barely
+      30 GB free. So I set one rule. Everything runs locally, for zero dollars.
+    tts_text: >-
+      The problem? Three hundred and fifty-three files, and every clip is two fisheye circles, not a video you can
+      watch. My laptop had barely thirty gigabytes free. So I set one rule. Everything runs locally, for zero dollars.
+    callouts:
+      - {at: 0.06, tag: "353 files · 200.66 GB", title: "A year-old Google Drive folder", detail: "192 trip masters, 105 of them only in the cloud."}
+      - {at: 0.30, tag: ".insv · dual fisheye", title: "Not watchable as shot", detail: "Two lens circles per frame, no fixed front."}
+      - {at: 0.58, tag: "30 GiB free SSD", title: "The masters are 5.3× the free disk", detail: "A bulk download is impossible."}
+      - {at: 0.84, tag: "$0.00 cloud compute", title: "100% local on Apple Silicon", detail: "No paid API keys in the environment."}
+    veo:
+      extend: pingpong
+      visual_intent: "A towering, slightly unstable stack of amber data cubes, each holding two fisheye bubbles, looms over a small silver laptop whose storage cylinder is almost full; a cloud shape drifts away and dims."
+      prompt: >-
+        A towering, slightly swaying stack of hundreds of glowing amber glass cubes looms over a small slim silver
+        laptop on a dark reflective floor. Inside the nearest cubes float two side-by-side round fisheye bubbles with
+        warped swirls of landscape colour. Beside the laptop stands a small glass cylinder almost completely filled
+        with liquid light, a thin band of empty space at the top. High in the background a translucent cloud shape
+        drifts slowly away and dims. Camera: slow low-angle tilt upward from the laptop to reveal the height of the
+        stack.
+
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_03
+    arc: "Phase 1 — 360° Lens Fix & Native X5 IMU Gyro-Leveling"
+    rail: 2
+    kicker: "PHASE 1 / 6"
+    badge: "360° LENS FIX · X5 IMU GYRO-LEVELING"
+    headline: "Fix the camera's eyes."
+    subline: "Right lens order, level horizon, hardware decode."
+    accent: cyan
+    mood: open_road_euphoria
+    narration: >-
+      Phase one. Fix the camera's eyes. A lens-order bug had swapped front and back on every clip we tested. One line
+      fixed it. Then we decoded the camera's own motion sensor, a thousand samples a second, to keep every horizon
+      level.
+    tts_text: >-
+      Phase one. Fix the camera's eyes. A lens-order bug had swapped front and back on every clip we tested.
+      One line fixed it. Then we decoded the camera's own motion sensor, a thousand samples a second, to keep every
+      horizon level.
+    callouts:
+      - {at: 0.22, tag: "[0:v:1][0:v:0]hstack", title: "Lens-order fix, one line", detail: "Front ↔ rear swap proven on 101 / 101 clip pairs."}
+      - {at: 0.60, tag: "0x0300 trailer · 1 kHz IMU", title: "Native X5 gyro-leveling", detail: "Gravity vector → roll → FFmpeg sendcmd keyframes."}
+      - {at: 0.90, tag: "-hwaccel videotoolbox", title: "3.0–3.7× faster extraction", detail: "24.8 s down to 6.7–8.4 s per 30 s clip."}
+    veo:
+      extend: pingpong
+      visual_intent: "A pill-shaped 360 camera releases two fisheye bubbles in the wrong order; they swap, unwrap into one panoramic ribbon, and a gyroscope of nested rings levels its tilted horizon."
+      prompt: >-
+        A slim pill-shaped 360-degree action camera with two bulging glass fisheye lenses floats upright. Two round
+        fisheye image bubbles float out of its lenses and hover side by side, crossed over in the wrong order. They
+        glide past each other and swap places, then merge and unroll into one wide panoramic ribbon of stylized
+        mountain road. The ribbon hangs tilted. A cyan gyroscope of three nested rings spins up around the camera,
+        and the tilted ribbon smoothly rotates until its horizon is perfectly level, settling with a soft pulse of
+        light. Camera: slow gentle orbit around the camera.
+
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_04
+    arc: "Phase 2 — 4-Direction Reframing & Disk-Safe Rolling Crawl"
+    rail: 3
+    kicker: "PHASE 2 / 6"
+    badge: "4-DIRECTION REFRAMING · DISK-SAFE ROLLING CRAWL"
+    headline: "Look everywhere at once."
+    subline: "Four views per moment. Keep the best. Never fill the disk."
+    accent: mint
+    mood: open_road_euphoria
+    narration: >-
+      Phase two. Look everywhere at once. Every few seconds of footage is unwrapped into four directions and scored.
+      Only the best angles are kept, in full HD. A rolling crawler works in small batches, so the disk never fills up.
+    tts_text: >-
+      Phase two. Look everywhere at once. Every few seconds of footage is unwrapped into four directions and scored.
+      Only the best angles are kept, in full HD. A rolling crawler works in small batches, so the disk never fills up.
+    callouts:
+      - {at: 0.22, tag: "yaw 0° / 90° / 180° / 270°", title: "4-direction reframing", detail: "Every 2–4 s window scored: clarity, faces, motion, sound."}
+      - {at: 0.52, tag: "1080p HEVC · 6 Mbps", title: "Greedy best-angle extraction", detail: "Only the best one or two directions are kept."}
+      - {at: 0.72, tag: "≤ 5 GB scratch · 10 GB floor", title: "Disk-safe rolling crawl", detail: "Download → verify MD5 → index → purge."}
+      - {at: 0.92, tag: "shot_window_index.sqlite", title: "Resumable shot-window index", detail: "Roles come from content, never from yaw."}
+    veo:
+      extend: pingpong
+      visual_intent: "A glass sphere of 360 footage opens into four screens (front, right, back, left); a scan beam brightens the two best while cubes pass a ring gate in small groups and come out as crystals."
+      prompt: >-
+        A glowing glass sphere floats in the centre-left. It opens like a flower and projects four rectangular
+        frosted-glass screens around itself in a cross formation, each showing a different simple stylized view: a
+        road ahead, a helmeted rider, a mountain landscape, a forest. A thin line of scanning light sweeps across the
+        four screens; two of them glow bright cyan and grow slightly while the other two dim. In the background a
+        slow conveyor carries amber glass cubes through a glowing ring gate a few at a time, and each small group
+        emerges as a compact cyan crystal. Camera: slow push-in.
+
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_05
+    arc: "Phase 3 — Local Whisper ASR + Qwen3-VL-4B Visual Grounding"
+    rail: 4
+    kicker: "PHASE 3 / 6"
+    badge: "LOCAL WHISPER ASR · QWEN3-VL-4B VISUAL GROUNDING"
+    headline: "Understand every moment."
+    subline: "Words from Whisper. Meaning from a local vision model."
+    accent: violet
+    mood: dawn_anticipation
+    narration: >-
+      Phase three. Understand it. Whisper runs locally and transcribes every word we spoke. A vision model,
+      Qwen3-VL, tags what is really in each moment. Riders, wildlife, campfires. Now the whole trip is a searchable
+      database.
+    tts_text: >-
+      Phase three. Understand it. Whisper runs locally and transcribes every word we spoke. A vision model,
+      Qwen three V L, tags what is really in each moment. Riders, wildlife, campfires. Now the whole trip is a
+      searchable database.
+    callouts:
+      - {at: 0.18, tag: "mlx-whisper · large-v3-turbo", title: "Local speech recognition", detail: "Word-level timestamps for every spoken line."}
+      - {at: 0.50, tag: "Qwen3-VL-4B · 4-bit MLX", title: "Visual grounding", detail: "Closed vocabulary: road_ahead, rider_selfie, wildlife, camp_night."}
+      - {at: 0.88, tag: "query: {role, date, people_min}", title: "Search, don't scrub", detail: "Story beats resolve by query into a reproducible lock file."}
+    veo:
+      extend: pingpong
+      visual_intent: "A waveform ribbon passes through a ring and becomes a row of blank glass tiles; a lens orb scans a film strip and each frame sprouts a coloured tag that joins a growing constellation."
+      prompt: >-
+        On the left, a flowing ribbon of audio waveform passes through a glowing glass ring and comes out as a neat
+        row of small blank rounded glass tiles. In the centre, a large translucent glass camera-lens orb with a
+        mechanical iris hovers over a horizontal strip of film frames. A soft violet scanning beam from the orb sweeps
+        each frame in turn, and from every scanned frame a small blank glowing coloured pill-shaped tag pops up.
+        Thin threads of light connect the tags to one another, forming a growing constellation of nodes above the
+        strip. Camera: slow glide from left to right.
+
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_06
+    arc: "Phase 4 — Declarative Story Compiler & Human-in-the-Loop Direction"
+    rail: 5
+    kicker: "PHASE 4 / 6"
+    badge: "DECLARATIVE STORY COMPILER · HUMAN-IN-THE-LOOP"
+    headline: "The AI proposes. I direct."
+    subline: "The story lives in a text file, not on a timeline."
+    accent: amber
+    mood: warm_smiling_gratitude
+    narration: >-
+      Phase four is where I come in. I don't drag clips on a timeline. I write the story in a plain text file.
+      A compiler turns it into a frame-accurate edit, sized around the voice first. The AI proposes. I direct.
+    tts_text: >-
+      Phase four is where I come in. I don't drag clips on a timeline. I write the story in a plain text file.
+      A compiler turns it into a frame-accurate edit, sized around the voice first. The AI proposes. I direct.
+    callouts:
+      - {at: 0.34, tag: "story.yaml → EditPlan", title: "Declarative story compiler", detail: "Beats, emotion, narration and music cues, tracked in git."}
+      - {at: 0.66, tag: "voice-first sizing · 30 fps grid", title: "Clips grow to fit the line", detail: "Speech is never rushed or cut; overflow fails the compile."}
+      - {at: 0.90, tag: "human-in-the-loop", title: "I approve before anything renders", detail: "Full script and per-chapter contact sheets."}
+    veo:
+      extend: pingpong
+      visual_intent: "Soft bars on a glass page flow down into film-frame blocks on a timeline track; a small robot arm lays them out, an amber gloved hand nudges one, and the row snaps to a glowing grid."
+      prompt: >-
+        A sheet of frosted glass covered in soft blank horizontal bars of light floats above a dark glass desk. One
+        by one the bars peel off the sheet, flow downward and turn into small film-frame blocks on a long glowing
+        timeline track. A small rounded robot arm arranges the blocks in a row. A warm amber stylized gloved hand
+        enters from the left, gently slides one block to a new position and taps it; the whole row then snaps into
+        perfect alignment on an evenly spaced grid of light, with a soft pulse travelling along the track.
+        Camera: slow overhead-to-eye-level arc.
+
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_07
+    arc: "Phase 5 — Local 1.10x Voice Cloning + -14.0 LUFS Audio Mastering"
+    rail: 6
+    kicker: "PHASE 5 / 6"
+    badge: "LOCAL 1.10x VOICE CLONE · -14.0 LUFS MASTER"
+    headline: "This voice is a clone."
+    subline: "Synthesized on the laptop. Mastered like a broadcast."
+    accent: violet
+    mood: dawn_anticipation
+    narration: >-
+      Phase five. The voice. What you're hearing right now is not me in a studio. It's a clone of my voice, trained
+      on this laptop. Music ducks under every word, and the mix is mastered to -14 LUFS.
+    tts_text: >-
+      Phase five. The voice. What you're hearing right now is not me in a studio. It's a clone of my voice, trained
+      on this laptop. Music ducks under every word, and the mix is mastered to minus fourteen LUFS.
+    callouts:
+      - {at: 0.30, tag: "Qwen3-TTS 1.7B + QLoRA", title: "Local voice clone at 1.10x cadence", detail: "Six emotion registers, Whisper-checked for clarity."}
+      - {at: 0.68, tag: "sidechain ducking", title: "Music breathes around the voice", detail: "Dips under every word, swells back in the gaps."}
+      - {at: 0.92, tag: "-14.0 LUFS · -1.5 dBTP", title: "Two-pass EBU R128 master", detail: "The loudness YouTube plays back at."}
+    veo:
+      extend: pingpong
+      visual_intent: "An amber waveform flows into a violet neural lattice cube and leaves as a matching cyan waveform, six orbs orbiting; beneath, music bars dip under each voice pulse and a level line settles."
+      prompt: >-
+        A frosted-glass studio microphone stands in the centre-left. A warm amber waveform ribbon flows in from the
+        left and enters a glowing violet cube made of a fine lattice of connected nodes. From the far side of the
+        cube an identically shaped cyan waveform ribbon flows out, mirroring the amber one pulse for pulse. Six small
+        differently coloured orbs orbit the cube in a slow ring. Along the bottom of the frame a wide bed of soft
+        equalizer bars gently dips each time the cyan ribbon pulses and rises again in between, while a thin
+        horizontal line above the bars settles perfectly steady. Camera: slow push-in.
+
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_08
+    arc: "Phase 6 — 3 Fail-Closed Quality Gates"
+    rail: 7
+    kicker: "PHASE 6 / 6"
+    badge: "3 FAIL-CLOSED QUALITY GATES"
+    headline: "Trust nothing."
+    subline: "If one gate fails, the film does not ship."
+    accent: coral
+    mood: dawn_anticipation
+    narration: >-
+      Phase six. Trust nothing. Three gates inspect every render. Technical defects. Edit quality. And whether each
+      shot truly shows what the story says. If one fails, the film does not ship. Our first full cut scored 4.46,
+      against a 4.7 bar. Rejected.
+    tts_text: >-
+      Phase six. Trust nothing. Three gates inspect every render. Technical defects. Edit quality. And whether each
+      shot truly shows what the story says. If one fails, the film does not ship. Our first full cut scored four
+      point four six, against a four point seven bar. Rejected.
+    callouts:
+      - {at: 0.20, tag: "gate 1 · m07 verify", title: "Technical defects", detail: "Black frames, freezes, silence, loudness, caption overlaps."}
+      - {at: 0.32, tag: "gate 2 · m09 edit judge", title: "Edit quality ≥ 4.70 / 5", detail: "Pacing, continuity, clarity, colour, caption and VFX craft."}
+      - {at: 0.44, tag: "gate 3 · Qwen3-VL on rendered frames", title: "Visual grounding", detail: "Does each shot show what the narration claims?"}
+      - {at: 0.80, tag: "first full cut · 4.46 vs 4.70", title: "Rejected. No waivers.", detail: "Fix, re-render, re-judge."}
+    veo:
+      extend: hold
+      visual_intent: "A glowing film strip glides through two glass gate arches that flash approval, then a coral energy barrier closes at the third arch and the strip stops and eases back."
+      prompt: >-
+        A glowing strip of film glides along a track of light toward three tall frosted-glass gate arches standing in
+        a row in the void. The strip passes through the first arch, which flashes a calm cyan. It passes through the
+        second arch, which also flashes cyan. As it reaches the third arch, a coral-red barrier of light closes
+        across the opening; the film strip stops just in front of it and eases gently backward, and the barrier keeps
+        glowing steadily. Camera: slow sideways tracking shot following the film strip, ending still on the third
+        arch.
+
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_09
+    arc: "Finale — From Raw 200 GB to Cinema (the film)"
+    rail: 8
+    kicker: "THE RESULT"
+    badge: "FROM RAW 200 GB TO CINEMA"
+    headline: "An 18-minute, six-chapter documentary."
+    subline: "Narrated, scored and colour graded on one laptop."
+    accent: cyan
+    mood: open_road_euphoria
+    narration: >-
+      So what came out the other side? 200 GB became an 18-minute, six-chapter documentary. 179 shots, narrated,
+      scored and colour graded, rendered in under nine minutes on one laptop.
+    tts_text: >-
+      So what came out the other side? Two hundred gigabytes became an eighteen-minute, six-chapter documentary.
+      One hundred and seventy-nine shots, narrated, scored and colour graded, rendered in under nine minutes on one
+      laptop.
+    stat: {at: 0.30, kind: mmss, from: 0.0, to: 1123.6, unit: "min", label: "v0.9.0 full cut · 1920 × 1080"}
+    callouts:
+      - {at: 0.52, tag: "179 shots · 6 chapters", title: "Narrated, scored, colour graded", detail: "61 narrated beats in the cloned voice, live dialogue kept."}
+      - {at: 0.80, tag: "h264_videotoolbox", title: "Rendered in 8 min 50 s", detail: "Cut-aligned chunked hardware encode."}
+      - {at: 0.94, tag: "200.66 GB → 1.8 GB", title: "From raw archive to one film file", detail: "Mastered at -14.1 LUFS."}
+    veo:
+      extend: hold
+      visual_intent: "The cloud of amber cubes swirls into a vortex, pours through a ring of light and condenses into one floating glass cinema screen showing a sunrise mountain road; six tiles line up beneath it."
+      prompt: >-
+        A chaotic cloud of hundreds of glowing amber glass cubes swirls into a vortex and pours through a bright ring
+        of light. On the other side the stream condenses into a single elegant floating widescreen cinema screen made
+        of frosted glass, showing a stylized sunrise over a winding mountain road with a tiny motorcycle riding along
+        it. Six small glowing glass tiles slide into a neat row beneath the screen. Warm light blooms outward from
+        the screen. Camera: slow pull-back that ends on a calm, steady view of the finished screen.
+
+  # ------------------------------------------------------------------------------------------------------------------
+  - id: scene_10
+    arc: "Finale — From Raw 200 GB to Cinema (the bill)"
+    rail: 9
+    kicker: "THE BILL"
+    badge: "ZERO CLOUD COMPUTE · ONE LAPTOP"
+    headline: "MomentIQ"
+    headline_at: 0.50
+    subline: "Your footage is waiting for a director."
+    accent: mint
+    mood: warm_smiling_gratitude
+    tail_sec: 3.0
+    narration: >-
+      Total cloud bill? Zero dollars. No render farm. No paid APIs. Just Apple Silicon and open models.
+      This is MomentIQ. If you have a hard drive full of memories you never edited, they are not lost.
+      They are waiting for a director.
+    tts_text: >-
+      Total cloud bill? Zero dollars. No render farm. No paid APIs. Just Apple Silicon and open models.
+      This is Moment I Q. If you have a hard drive full of memories you never edited, they are not lost.
+      They are waiting for a director.
+    stat: {at: 0.07, kind: static, text: "$0.00", unit: "", label: "cloud compute · 79 ledger entries, all local"}
+    callouts:
+      - {at: 0.20, tag: "Apple Silicon · M4 Pro · MLX", title: "One laptop, no render farm", detail: "FFmpeg + VideoToolbox for every decode and encode."}
+      - {at: 0.36, tag: "open models", title: "Whisper · Qwen3-VL · Qwen3-TTS", detail: "No paid API key is ever present in the environment."}
+    veo:
+      extend: hold
+      visual_intent: "A slim laptop glows calmly beneath the small cinema screen while a distant cloud shape powers down; beside it an external hard drive begins to glow amber from within, particles rising."
+      prompt: >-
+        A slim silver laptop sits alone on a dark reflective floor, lid open and softly glowing, with a small
+        frosted-glass cinema screen showing a sunrise floating just above it. Far in the background a translucent
+        cloud shape fades and powers down to darkness. Beside the laptop a small rounded external hard drive begins
+        to glow warm amber from within, light leaking from its seams, and tiny glowing particles rise slowly from it.
+        Camera: very slow push-in, ending on a calm, balanced, premium hero composition with generous dark empty
+        space above.
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Fact ledger: every number spoken or shown, and where it comes from (checked 2026-12-26).
+# Re-check the lines marked VOLATILE when a newer film cut lands (another worker is building v0.9.1 right now).
+# ----------------------------------------------------------------------------------------------------------------------
+facts:
+  - {claim: "200.66 GB, 353 files, 192 trip masters, 105 remote", source: "projects/full_bike_trip_film/03_intel/drive_200gb_audit_and_reprocess_plan.md"}
+  - {claim: "About four hours of raw 360° video (3.9-4.4 h)", source: "same audit, Mode 2 row"}
+  - {claim: "30 GiB free SSD; masters are 5.3x free disk", source: "same audit, section 3 (measured at audit time; 26 GiB free on 2026-12-26)"}
+  - {claim: "Lens-order swap proven on 101/101 pairs; fix is [0:v:1][0:v:0]hstack", source: "same audit, section 1; src/vidx/m01_reframe/reframe.py"}
+  - {claim: "0x0300 IMU trailer, 1 kHz, gravity roll -> sendcmd keyframes", source: "src/vidx/m01_reframe/imu_gyro.py"}
+  - {claim: "VideoToolbox 3.0-3.7x (24.8 s -> 6.7-8.4 s per 30 s clip)", source: "same audit, section 1"}
+  - {claim: "4 directions (yaw 0/90/180/270), 2-4 s windows, 1080p HEVC 6 Mbps, <=5 GB scratch, 10 GB floor, MD5 verify, SQLite index", source: "src/vidx/m03_intel/rolling_batch_crawler.py; shot_window_index.py"}
+  - {claim: "mlx-whisper large-v3-turbo word timestamps; Qwen3-VL-4B closed-vocabulary roles; query -> .lock.yaml", source: "rolling_batch_crawler.py; shot_window_index.py"}
+  - {claim: "Declarative YAML -> EditPlan, voice-first sizing, 30 fps grid, overflow fails the compile", source: "src/vidx/m04_director/v083_declarative_compiler.py"}
+  - {claim: "Qwen3-TTS 1.7B + QLoRA, 1.10x references, six moods, Whisper clarity check", source: "src/vidx/m05_audio/storyteller_tts.py; assets/voice_refs/creator_youtube_1_1x/"}
+  - {claim: "Voice clone 'trained on this laptop'", source: "vishnu_qwen3_1_1x_qlora_meta.json exists locally; CONFIRM the QLoRA run was local before publishing"}
+  - {claim: "Sidechain ducking; two-pass loudnorm to -14.0 LUFS / -1.5 dBTP", source: "src/vidx/m05_audio/audio.py"}
+  - {claim: "Three fail-closed gates: m07 verify, m09 edit judge >= 4.70, Qwen3-VL visual grounding on rendered frames", source: "src/vidx/m04_director/build_v090_full_film.py::stage_gates"}
+  - {claim: "First full cut scored 4.46 vs 4.70 and was rejected", source: "07_verify/v090_full_film_gate_summary.json as read 2026-12-26 ~08:00 IST; VOLATILE - the 08:07 re-run scored 4.63 (still below the bar) and overwrote that file"}
+  - {claim: "18 min 43.6 s, 1920x1080, 179 shots, 61 narrated beats, rendered in 530 s, 1.8 GB, -14.13 LUFS", source: "06_render/plan_v090_full_6ch_film_1_1x_16x9_render_output.json; 04_plan JSON; 05_audio audio report; VOLATILE"}
+  - {claim: "$0.00 across 79 cost-ledger entries", source: "projects/full_bike_trip_film/cost_ledger.jsonl (sum of estimated_usd on 2026-12-26); VOLATILE row count"}
+  - {claim: "M4 Pro", source: "audit, section 1 ('on your M4 Pro')"}

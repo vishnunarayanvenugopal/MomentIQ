@@ -1,0 +1,100 @@
+{
+ "video": {
+  "codec": "h264",
+  "size": "1920x1080",
+  "fps": "30/1",
+  "duration": 150.0,
+  "planned": 150.00000000000003,
+  "mb": 284.4
+ },
+ "audio": {
+  "integrated_lufs": -14.0,
+  "true_peak_dbfs_sample": -2.2,
+  "true_peak_dbtp": -2.2
+ },
+ "black_segments": [],
+ "frozen_segments": [],
+ "placeholder_hits": [],
+ "max_words_on_screen": 7,
+ "titles": [
+  "Five summits. South India.",
+  "200 GB | never edited",
+  "353 files \u00b7 about 4 hours",
+  "THE AI DIRECTOR",
+  "PHASE 1 | Fix the lens",
+  "Raw dual fisheye",
+  "Levelled by the camera's gyro",
+  "PHASE 2 | Find the best angle",
+  "735 windows \u00b7 2,940 views",
+  "Best angle wins",
+  "PHASE 3 | Hear it. See it.",
+  "Real audio \u00b7 local Whisper",
+  "PHASE 4 | Plain text. Real cuts.",
+  "Raw to graded",
+  "PHASE 5 | A voice that's mine",
+  "PHASE 6 | Three gates",
+  "First cut \u00b7 sent back",
+  "16 MIN | 5 summits \u00b7 1 drive",
+  "Runs on one Mac",
+  "Your footage. Your director."
+ ],
+ "voice": {
+  "engines": [
+   "qwen3_1.7b_vishnu_1.1x_icl:open_road_euphoria"
+  ],
+  "refs": [
+   "exp_ref_open_road_euphoria_1_1x.wav"
+  ],
+  "min_readback": 0.9,
+  "wpm_out": [
+   165.1,
+   158.8,
+   162.2,
+   166.6,
+   163.1,
+   157.9,
+   159.0,
+   159.7,
+   162.3,
+   159.5,
+   169.3,
+   178.4,
+   162.2,
+   159.0,
+   160.7,
+   166.4,
+   162.0,
+   162.2,
+   163.9,
+   159.8,
+   168.1,
+   164.1
+  ]
+ },
+ "veo_used": [
+  "veo01",
+  "veo02",
+  "veo03",
+  "veo04",
+  "veo05",
+  "veo06",
+  "veo07",
+  "veo08",
+  "veo09",
+  "veo10"
+ ],
+ "final_mix_readback": 0.987,
+ "checks": {
+  "final_mix_readback": true,
+  "duration": true,
+  "format": true,
+  "loudness": true,
+  "black": true,
+  "frozen": true,
+  "placeholders": true,
+  "one_voice_engine": true,
+  "all_10_veo_used": true,
+  "no_presenter": true
+ },
+ "pass": true
+}

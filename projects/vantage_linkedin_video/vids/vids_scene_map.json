@@ -1,0 +1,11 @@
+{
+ "export_file": "vids/vantage_explainer_scenes_1080p.mp4",
+ "scenes": [
+  {"id": "V1", "start": 0.0, "end": 12.05},
+  {"id": "V2", "start": 12.05, "end": 24.29},
+  {"id": "V3", "start": 24.29, "end": 36.61},
+  {"id": "V4", "start": 36.61, "end": 49.03},
+  {"id": "V5", "start": 49.03, "end": 60.43}
+ ],
+ "ui_notes": ["Google Vids MP4 export, 1920x1080, 60.43 s"]
+}

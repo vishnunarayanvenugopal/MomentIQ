@@ -1,0 +1,760 @@
+{
+  "output": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/momentiq_tech_explainer_1080p.mp4",
+  "final": true,
+  "version": "explainer-2.0",
+  "duration_sec": 186.933,
+  "runtime": "3:06.9",
+  "video": {
+    "codec": "h264",
+    "width": 1920,
+    "height": 1080,
+    "fps": "30/1",
+    "encoder": "h264_videotoolbox"
+  },
+  "integrated_lufs": -14.05,
+  "true_peak_dbtp": -1.36,
+  "size_mb": 284.3,
+  "veo_scenes": [],
+  "fallback_scenes": [
+    "scene_01",
+    "scene_02",
+    "scene_03",
+    "scene_04",
+    "scene_05",
+    "scene_06",
+    "scene_07",
+    "scene_08",
+    "scene_09",
+    "scene_10"
+  ],
+  "veo_tiers_present": {
+    "P0": [],
+    "P1": [],
+    "P2": []
+  },
+  "narration": [
+    {
+      "id": "scene_01",
+      "mood": "dawn_anticipation",
+      "words": 42,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_01.wav",
+      "dur": 17.002125,
+      "engine": "qwen3_1.7b_vishnu_1.1x_qlora_a8:dawn_anticipation",
+      "wpm": 148.2,
+      "qlora_alpha": 8.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.896551724137931,
+      "clarity_pass": true,
+      "sha256": "ce280d2e472c6b1871829c1565ea40faffb61ba8cfb220d570ab36d301d2e74c"
+    },
+    {
+      "id": "scene_02",
+      "mood": "dawn_anticipation",
+      "words": 38,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_02.wav",
+      "dur": 16.530083,
+      "engine": "qwen3_1.7b_vishnu_1.1x_qlora_a8:dawn_anticipation",
+      "wpm": 137.9,
+      "qlora_alpha": 8.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.8125,
+      "clarity_pass": true,
+      "sha256": "4b697bc35cad707bce6b1ac10bc956b20df9aaf51e34c3b380acdb12a4c756a5"
+    },
+    {
+      "id": "scene_03",
+      "mood": "open_road_euphoria",
+      "words": 41,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_03.wav",
+      "dur": 17.043958,
+      "engine": "qwen3_1.7b_vishnu_1.1x_icl:open_road_euphoria",
+      "wpm": 144.3,
+      "qlora_alpha": 0.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.9655172413793104,
+      "clarity_pass": true,
+      "sha256": "86a1181ae77cfbd290cb3623e4b414f6d0a1a04f63a62ee384d7400147686812"
+    },
+    {
+      "id": "scene_04",
+      "mood": "open_road_euphoria",
+      "words": 40,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_04.wav",
+      "dur": 15.38825,
+      "engine": "qwen3_1.7b_vishnu_1.1x_icl:open_road_euphoria",
+      "wpm": 156.0,
+      "qlora_alpha": 0.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.9333333333333333,
+      "clarity_pass": true,
+      "sha256": "c33ca65e93f8cb08325dc801d33b0c65d7e080851dec6c6dc27efe3f2b248612"
+    },
+    {
+      "id": "scene_05",
+      "mood": "dawn_anticipation",
+      "words": 38,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_05.wav",
+      "dur": 18.239417,
+      "engine": "qwen3_1.7b_vishnu_1.1x_qlora_a8:dawn_anticipation",
+      "wpm": 125.0,
+      "qlora_alpha": 8.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.9285714285714286,
+      "clarity_pass": true,
+      "sha256": "e42e3952270999f1c52099ea07cb1c535122930d9898a530bc267464cf945b6d"
+    },
+    {
+      "id": "scene_06",
+      "mood": "warm_smiling_gratitude",
+      "words": 41,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_06.wav",
+      "dur": 17.287,
+      "engine": "qwen3_1.7b_vishnu_1.1x_icl:warm_smiling_gratitude",
+      "wpm": 142.3,
+      "qlora_alpha": 0.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.96,
+      "clarity_pass": true,
+      "sha256": "1bd9a74f772efd392b17f78df435151cc2b5e0972ad751cc941518d33f6595d3"
+    },
+    {
+      "id": "scene_07",
+      "mood": "dawn_anticipation",
+      "words": 39,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_07.wav",
+      "dur": 15.998958,
+      "engine": "qwen3_1.7b_vishnu_1.1x_qlora_a8:dawn_anticipation",
+      "wpm": 146.3,
+      "qlora_alpha": 8.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.8518518518518519,
+      "clarity_pass": true,
+      "sha256": "40da9c83c371b6f25cd863d394c1db2ab21c219ea200e40f15e3799c02fa8b19"
+    },
+    {
+      "id": "scene_08",
+      "mood": "dawn_anticipation",
+      "words": 47,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_08.wav",
+      "dur": 21.703583,
+      "engine": "qwen3_1.7b_vishnu_1.1x_qlora_a8:dawn_anticipation",
+      "wpm": 129.9,
+      "qlora_alpha": 8.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.9,
+      "clarity_pass": true,
+      "sha256": "b1a99f5288185127be8397e459d02e78def7451466a9c41cd3f2579e7bd80fef"
+    },
+    {
+      "id": "scene_09",
+      "mood": "open_road_euphoria",
+      "words": 33,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_09.wav",
+      "dur": 13.946292,
+      "engine": "qwen3_1.7b_vishnu_1.1x_icl:open_road_euphoria",
+      "wpm": 142.0,
+      "qlora_alpha": 0.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.7692307692307693,
+      "clarity_pass": true,
+      "sha256": "c82b13d3ea2a227bb179fa0d38dace3c99675b72b816a8a4be89f7a195c81235"
+    },
+    {
+      "id": "scene_10",
+      "mood": "warm_smiling_gratitude",
+      "words": 44,
+      "wav": "/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/narration/scene_10.wav",
+      "dur": 18.814542,
+      "engine": "qwen3_1.7b_vishnu_1.1x_icl:warm_smiling_gratitude",
+      "wpm": 140.3,
+      "qlora_alpha": 0.0,
+      "ref_set": "youtube_1_1x",
+      "clarity_ratio": 0.875,
+      "clarity_pass": true,
+      "sha256": "33b255d16a27096de9d18578c0a182562c2c15fc7e924fe3016284bc72e3891d"
+    }
+  ],
+  "presenter": {
+    "mode": "lipsync",
+    "engine": "wav2lip_gan",
+    "qc": {
+      "passed": true,
+      "strict_passed": false,
+      "strict_failures": [
+        "A6"
+      ],
+      "report": "qc_report.json",
+      "notes": [
+        "A-6 strict maximum missed by 0.0010 (Vision inner-lip height, fraction of face-box height) on 3 of 298 silent-gap frames; gap median 0.0047 and p95 0.0077 are below the speech p20 0.0091; Vision's own noise at this size is about +/-0.004",
+        "A-3 is judged on the compositing (S3FD, smoothed) box; Apple Vision re-detection on the output jitters more than the untouched source does (see qc_report.json)",
+        "A-4 uses mouth-motion energy against the voice envelope; Vision inner-lip height shows no correlation with real speech at this resolution, so it cannot give a baseline"
+      ]
+    },
+    "checks": [
+      "5608 frames",
+      "narration sha256 x10 match",
+      "timeline sha256 matches"
+    ],
+    "frame_checks": [
+      {
+        "t": 2.0,
+        "circle_d": 440.0,
+        "mean_luma": 122.0,
+        "corr_with_source": 1.0,
+        "passed": true
+      },
+      {
+        "t": 115.0,
+        "circle_d": 296.0,
+        "mean_luma": 123.5,
+        "corr_with_source": 0.999,
+        "passed": true
+      },
+      {
+        "t": 19.05,
+        "circle_d": 296.0,
+        "mean_luma": 121.6,
+        "corr_with_source": 0.999,
+        "passed": true
+      },
+      {
+        "t": 36.783,
+        "circle_d": 296.0,
+        "mean_luma": 122.5,
+        "corr_with_source": 0.999,
+        "passed": true
+      },
+      {
+        "t": 55.017,
+        "circle_d": 296.0,
+        "mean_luma": 123.4,
+        "corr_with_source": 0.999,
+        "passed": true
+      },
+      {
+        "t": 71.617,
+        "circle_d": 296.0,
+        "mean_luma": 123.7,
+        "corr_with_source": 0.999,
+        "passed": true
+      },
+      {
+        "t": 91.05,
+        "circle_d": 296.0,
+        "mean_luma": 122.5,
+        "corr_with_source": 0.999,
+        "passed": true
+      },
+      {
+        "t": 109.55,
+        "circle_d": 296.0,
+        "mean_luma": 122.5,
+        "corr_with_source": 0.999,
+        "passed": true
+      },
+      {
+        "t": 126.75,
+        "circle_d": 296.0,
+        "mean_luma": 122.8,
+        "corr_with_source": 0.999,
+        "passed": true
+      },
+      {
+        "t": 149.65,
+        "circle_d": 296.0,
+        "mean_luma": 122.9,
+        "corr_with_source": 0.999,
+        "passed": true
+      },
+      {
+        "t": 164.783,
+        "circle_d": 296.0,
+        "mean_luma": 123.7,
+        "corr_with_source": 0.999,
+        "passed": true
+      }
+    ]
+  },
+  "inserts": [
+    {
+      "id": "R01_ride_montage",
+      "scene": "scene_01",
+      "tier": "P1",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 6,
+      "sha256": "7dbee935243bace5"
+    },
+    {
+      "id": "R01b_raw_fisheye_pip",
+      "scene": "scene_01",
+      "tier": "P2",
+      "kind": "real",
+      "status": "real",
+      "slot": "pip",
+      "provenance_count": 1,
+      "sha256": "726f728d6f025818"
+    },
+    {
+      "id": "D00_pipeline_overview",
+      "scene": "scene_01",
+      "tier": "P0",
+      "kind": "diagram",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 0,
+      "sha256": "bd85604d83007399"
+    },
+    {
+      "id": "R02_raw_dual_fisheye",
+      "scene": "scene_02",
+      "tier": "P0",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 1,
+      "sha256": "1e137202922223b3"
+    },
+    {
+      "id": "S02_drive_audit_and_disk",
+      "scene": "scene_02",
+      "tier": "P2",
+      "kind": "screen",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 1,
+      "sha256": "fa8bd7d0a8c88c14"
+    },
+    {
+      "id": "D00b_local_only_rail",
+      "scene": "scene_02",
+      "tier": "P2",
+      "kind": "diagram",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 0,
+      "sha256": "936322661ce9c0c2"
+    },
+    {
+      "id": "R03a_lens_order_ab",
+      "scene": "scene_03",
+      "tier": "P1",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 1,
+      "sha256": "887438d856947d8c"
+    },
+    {
+      "id": "D01_phase1_lens_gyro",
+      "scene": "scene_03",
+      "tier": "P0",
+      "kind": "diagram",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 0,
+      "sha256": "79845b6f23baac4b"
+    },
+    {
+      "id": "R03b_raw_vs_leveled_4angle",
+      "scene": "scene_03",
+      "tier": "P0",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 1,
+      "sha256": "5cafa21f2278f30c"
+    },
+    {
+      "id": "R04_four_direction_scan",
+      "scene": "scene_04",
+      "tier": "P0",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 10,
+      "sha256": "32bfa7c2c7bedade"
+    },
+    {
+      "id": "D02_phase2_rolling_crawl",
+      "scene": "scene_04",
+      "tier": "P0",
+      "kind": "diagram",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 0,
+      "sha256": "45eca71f9d30bd59"
+    },
+    {
+      "id": "D03_phase3_asr_vlm",
+      "scene": "scene_05",
+      "tier": "P0",
+      "kind": "diagram",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 0,
+      "sha256": "f37fd8e6f1abb5e3"
+    },
+    {
+      "id": "R05a_whisper_dialogue",
+      "scene": "scene_05",
+      "tier": "P1",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 2,
+      "sha256": "0f5ff578d966c9ee"
+    },
+    {
+      "id": "R05b_vlm_grounding",
+      "scene": "scene_05",
+      "tier": "P0",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 5,
+      "sha256": "87a7e145b16fa2ee"
+    },
+    {
+      "id": "S05_sqlite_query",
+      "scene": "scene_05",
+      "tier": "P2",
+      "kind": "screen",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 1,
+      "sha256": "fd34686731b2b806"
+    },
+    {
+      "id": "S06_story_yaml",
+      "scene": "scene_06",
+      "tier": "P1",
+      "kind": "screen",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 1,
+      "sha256": "74246b7fa2bc0ada"
+    },
+    {
+      "id": "D04_phase4_compiler",
+      "scene": "scene_06",
+      "tier": "P0",
+      "kind": "diagram",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 0,
+      "sha256": "963e08ba65b6932e"
+    },
+    {
+      "id": "R06_yaml_to_shot_chechi",
+      "scene": "scene_06",
+      "tier": "P0",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 4,
+      "sha256": "a14d1d9e505cbe61"
+    },
+    {
+      "id": "D05_phase5_voice_master",
+      "scene": "scene_07",
+      "tier": "P0",
+      "kind": "diagram",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 0,
+      "sha256": "b56bf2dfa0033452"
+    },
+    {
+      "id": "R07_ducking_and_lufs",
+      "scene": "scene_07",
+      "tier": "P1",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 3,
+      "sha256": "168981073adcd89d"
+    },
+    {
+      "id": "D06_phase6_gates",
+      "scene": "scene_08",
+      "tier": "P0",
+      "kind": "diagram",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 0,
+      "sha256": "bfcbc5683095bb6a"
+    },
+    {
+      "id": "S08_gate_summary_and_packet",
+      "scene": "scene_08",
+      "tier": "P1",
+      "kind": "screen",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 2,
+      "sha256": "6e50ad9c3b8609eb"
+    },
+    {
+      "id": "R09_film_sizzle",
+      "scene": "scene_09",
+      "tier": "P0",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 8,
+      "sha256": "042e3cd0636f4e0e"
+    },
+    {
+      "id": "R09b_grade_before_after",
+      "scene": "scene_09",
+      "tier": "P0",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 3,
+      "sha256": "06d5a70e1f1afaba"
+    },
+    {
+      "id": "S10_cost_ledger",
+      "scene": "scene_10",
+      "tier": "P1",
+      "kind": "screen",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 1,
+      "sha256": "66b912bca59addfb"
+    },
+    {
+      "id": "D07_open_stack",
+      "scene": "scene_10",
+      "tier": "P2",
+      "kind": "diagram",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 0,
+      "sha256": "a43b2e87c89ebb3c"
+    },
+    {
+      "id": "R10_memories_montage",
+      "scene": "scene_10",
+      "tier": "P1",
+      "kind": "real",
+      "status": "real",
+      "slot": "stage",
+      "provenance_count": 4,
+      "sha256": "b2deab639aad15df"
+    }
+  ],
+  "inserts_absent": [],
+  "insert_frame_checks": [
+    {
+      "id": "R01_ride_montage",
+      "status": "real",
+      "mean_luma": 88.8,
+      "corr_with_insert": 0.987,
+      "passed": true
+    },
+    {
+      "id": "R01b_raw_fisheye_pip",
+      "status": "real",
+      "mean_luma": 107.6,
+      "corr_with_insert": 0.999,
+      "passed": true
+    },
+    {
+      "id": "D00_pipeline_overview",
+      "status": "real",
+      "mean_luma": 30.4,
+      "corr_with_insert": 0.999,
+      "passed": true
+    },
+    {
+      "id": "R02_raw_dual_fisheye",
+      "status": "real",
+      "mean_luma": 107.3,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "S02_drive_audit_and_disk",
+      "status": "real",
+      "mean_luma": 25.5,
+      "corr_with_insert": 0.998,
+      "passed": true
+    },
+    {
+      "id": "D00b_local_only_rail",
+      "status": "real",
+      "mean_luma": 56.5,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "R03a_lens_order_ab",
+      "status": "real",
+      "mean_luma": 68.9,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "D01_phase1_lens_gyro",
+      "status": "real",
+      "mean_luma": 33.7,
+      "corr_with_insert": 0.999,
+      "passed": true
+    },
+    {
+      "id": "R03b_raw_vs_leveled_4angle",
+      "status": "real",
+      "mean_luma": 65.2,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "R04_four_direction_scan",
+      "status": "real",
+      "mean_luma": 92.5,
+      "corr_with_insert": 0.999,
+      "passed": true
+    },
+    {
+      "id": "D02_phase2_rolling_crawl",
+      "status": "real",
+      "mean_luma": 48.3,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "D03_phase3_asr_vlm",
+      "status": "real",
+      "mean_luma": 34.6,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "R05a_whisper_dialogue",
+      "status": "real",
+      "mean_luma": 78.1,
+      "corr_with_insert": 0.998,
+      "passed": true
+    },
+    {
+      "id": "R05b_vlm_grounding",
+      "status": "real",
+      "mean_luma": 33.6,
+      "corr_with_insert": 0.999,
+      "passed": true
+    },
+    {
+      "id": "S05_sqlite_query",
+      "status": "real",
+      "mean_luma": 19.1,
+      "corr_with_insert": 0.998,
+      "passed": true
+    },
+    {
+      "id": "S06_story_yaml",
+      "status": "real",
+      "mean_luma": 23.9,
+      "corr_with_insert": 0.999,
+      "passed": true
+    },
+    {
+      "id": "D04_phase4_compiler",
+      "status": "real",
+      "mean_luma": 27.3,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "R06_yaml_to_shot_chechi",
+      "status": "real",
+      "mean_luma": 48.7,
+      "corr_with_insert": 0.999,
+      "passed": true
+    },
+    {
+      "id": "D05_phase5_voice_master",
+      "status": "real",
+      "mean_luma": 35.9,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "R07_ducking_and_lufs",
+      "status": "real",
+      "mean_luma": 35.7,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "D06_phase6_gates",
+      "status": "real",
+      "mean_luma": 22.2,
+      "corr_with_insert": 1.0,
+      "passed": true
+    },
+    {
+      "id": "S08_gate_summary_and_packet",
+      "status": "real",
+      "mean_luma": 17.5,
+      "corr_with_insert": 0.999,
+      "passed": true
+    },
+    {
+      "id": "R09_film_sizzle",
+      "status": "real",
+      "mean_luma": 103.5,
+      "corr_with_insert": 0.997,
+      "passed": true
+    },
+    {
+      "id": "R09b_grade_before_after",
+      "status": "real",
+      "mean_luma": 70.3,
+      "corr_with_insert": 0.998,
+      "passed": true
+    },
+    {
+      "id": "S10_cost_ledger",
+      "status": "real",
+      "mean_luma": 23.3,
+      "corr_with_insert": 0.997,
+      "passed": true
+    },
+    {
+      "id": "D07_open_stack",
+      "status": "real",
+      "mean_luma": 20.6,
+      "corr_with_insert": 0.999,
+      "passed": true
+    },
+    {
+      "id": "R10_memories_montage",
+      "status": "real",
+      "mean_luma": 79.0,
+      "corr_with_insert": 0.997,
+      "passed": true
+    }
+  ],
+  "stubs_used": false,
+  "layout_lint": "passed",
+  "gates_passed": true,
+  "failures": [],
+  "audio": {
+    "bgm": "library: assets/music_library/highway_ride_pulse_108bpm.wav",
+    "bgm_gain_db": -4.97,
+    "premaster_lufs": -17.45,
+    "master_lufs": -14.05,
+    "master_true_peak_dbtp": -1.5,
+    "master_sha256": "5ee854c7787fc89bd39f4e9f44fa80795719dfd6d0299ebae2ce632f0080968c",
+    "master_equals_v1": false
+  },
+  "require": {
+    "inserts": "P0",
+    "presenter": "any",
+    "veo": "none"
+  }
+}

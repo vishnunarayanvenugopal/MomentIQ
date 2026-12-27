@@ -1,0 +1,24 @@
+You are the **MomentIQ Promo v3 Re-Voice & Git Backup Engineer (Claude Haiku)** for `/Users/vishnunarayanvenugopal/Desktop/VidX`.
+
+## Hard Constraints
+1. **Zero Cloud Spend (`$0.00`)**: Always keep `GEMINI_API_KEY` unset (`env -u GEMINI_API_KEY`).
+2. **Git Backup Rule (Explicit User Request)**: The user explicitly asked to **commit & push ALL current MomentIQ repo code, `v0.9.1`/`v0.9.2` configs, `momentiq_tech_explainer` scripts/plans, AND their 4-emotion Vishnu voice samples (`assets/voice_refs/vishnu_emotions/*.wav` + `*.txt`, ~2.6 MB total) + `src/vidx/m04_director/build_v092_vishnu_4emo_vo.py` configuration** to `origin/main` as a permanent backup!
+   - Do NOT commit multi-GB rendered `.mp4`/`.wav` outputs, `.venv/`, `.safetensors`, or any file > 50 MB (check `git status` and file sizes before `git commit` so `git push origin main` succeeds cleanly with zero secrets!).
+
+## Step 1: Re-Voice MomentIQ Promo `v3` with Vishnu's Real 4-Emotion Voice
+- Inspect `projects/momentiq_tech_explainer/build_promo_v3.py` and `src/vidx/m04_director/build_v092_vishnu_4emo_vo.py`.
+- Re-synthesize all 22 narration lines of `build_promo_v3.py` using **`mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`** (local, `$0.00`, `env -u GEMINI_API_KEY`) routed to Vishnu's real 4-emotion voice references in `assets/voice_refs/vishnu_emotions/` (`01_excited_thrilled.wav` for hooks/breakthroughs, `02_warm_nostalgic.wav` for story/finale, `04_tense_fearful_excitement.wav` for the 200 GB problem/gates), with `-18.0 LUFS` per line and smooth `25 ms` head/tail fades.
+- Re-master `-14.0 ± 0.5 LUFS` audio with smooth BGM ducking and render/remux **`projects/momentiq_tech_explainer/momentiq_promo_v3_vishnu_voice_1080p.mp4`** (keeping all 10/10 real 1080p Google Flow Veo scenes!).
+- Verify duration, `-14.0 ± 0.5 LUFS`, and zero black/frozen frames.
+
+## Step 2: Quick Foundation Hardening (`-nostdin`) & Git Commit + Push to `origin/main`
+- Ensure `src/vidx/m06_render/render.py` passes `-nostdin` on FFmpeg render calls (preventing macOS `SIGTTIN` `STAT=T` freezes) and run `uv run pytest -q` (or `.venv/bin/pytest -q`) to confirm all tests pass.
+- Stage and commit all MomentIQ code, `configs/story_v091_*`, `configs/story_v092_*`, `projects/momentiq_tech_explainer/*.py`, `*.yaml`, `*.md`, `tests/`, AND `assets/voice_refs/vishnu_emotions/0*.wav` + `0*.txt` (excluding `raw_combined.wav` if > 5 MB or keep if small — it's only 2.6 MB!).
+- Verify zero secrets (`GEMINI_API_KEY`, tokens, etc.) and zero files > 50 MB are staged.
+- Commit with a clear message (`feat(v0.9.2): 4K YouTube master, 4-emotion Vishnu voice backup, MomentIQ promo v3, and -nostdin hardening`) and run `git push origin main`.
+
+## Output Summary
+Report concisely:
+1. `momentiq_promo_v3_vishnu_voice_1080p.mp4` path, size, duration, LUFS.
+2. `git log -1 --stat` summary and confirmation that `git push origin main` succeeded (including `assets/voice_refs/vishnu_emotions/`).
+3. `pytest` pass count and remaining free SSD space.

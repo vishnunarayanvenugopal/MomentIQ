@@ -1,0 +1,56 @@
+{
+  "open_road_euphoria": {
+    "file": "exp_ref_open_road_euphoria_1_1x.wav",
+    "text": "So that kind of thing I wanted to explore. And the another part is A2UI, dynamic UI.",
+    "dur_sec": 7.16,
+    "wpm": 142.5,
+    "f0_med_hz": 180.5,
+    "f0_std_st": 3.99,
+    "f0_span_st": 12.57,
+    "dyn_range_db": 16.89
+  },
+  "warm_smiling_gratitude": {
+    "file": "exp_ref_warm_smiling_gratitude_1_1x.wav",
+    "text": "So this video is about my current perspective, like current state of mind. So what are my current views about this?",
+    "dur_sec": 8.44,
+    "wpm": 149.2,
+    "f0_med_hz": 170.2,
+    "f0_std_st": 3.54,
+    "f0_span_st": 11.23,
+    "dyn_range_db": 17.55
+  },
+  "dawn_anticipation": {
+    "file": "exp_ref_dawn_anticipation_1_1x.wav",
+    "text": "So that was the initial goal of this. And when we evolved, we came as a generic tracker and dashboard platform.",
+    "dur_sec": 8.54,
+    "wpm": 147.5,
+    "f0_med_hz": 186.0,
+    "f0_std_st": 3.33,
+    "f0_span_st": 11.24,
+    "dyn_range_db": 16.94
+  },
+  "gritty_tired_honesty": {
+    "file": "exp_ref_gritty_tired_honesty_1_1x.wav",
+    "text": "And yeah, please be open to disagree. Please be open to share your views because this video itself is for that only.",
+    "dur_sec": 9.24,
+    "wpm": 142.9,
+    "f0_med_hz": 160.0,
+    "f0_std_st": 2.43,
+    "f0_span_st": 7.51,
+    "dyn_range_db": 16.41
+  },
+  "hushed_wonder_tension": {
+    "file": "exp_ref_hushed_wonder_tension_1_1x.wav",
+    "text": "Psychology, human behavior, health and some of my personal priorities as well.",
+    "dur_sec": 6.14,
+    "wpm": 117.3,
+    "f0_med_hz": 145.5
+  },
+  "midnight_campfire_intimacy": {
+    "file": "exp_ref_midnight_campfire_intimacy_1_1x.wav",
+    "text": "How it evolved and it's also about the personal evolution, like what building and tracking data changed in how I think.",
+    "dur_sec": 8.36,
+    "wpm": 150.7,
+    "f0_med_hz": 164.4
+  }
+}

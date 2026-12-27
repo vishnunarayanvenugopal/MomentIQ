@@ -1,0 +1,146 @@
+[
+  {
+    "id": "T01",
+    "png": "cards/png/T01.png",
+    "kind": "title:big",
+    "words": 10
+  },
+  {
+    "id": "T02",
+    "png": "cards/png/T02.png",
+    "kind": "title:mark",
+    "words": 5
+  },
+  {
+    "id": "T03",
+    "png": "cards/png/T03.png",
+    "kind": "title:lower",
+    "words": 4
+  },
+  {
+    "id": "T04",
+    "png": "cards/png/T04.png",
+    "kind": "title:lower",
+    "words": 3
+  },
+  {
+    "id": "T05",
+    "png": "cards/png/T05.png",
+    "kind": "title:phase",
+    "words": 5
+  },
+  {
+    "id": "T06",
+    "png": "cards/png/T06.png",
+    "kind": "title:lower",
+    "words": 6
+  },
+  {
+    "id": "T07",
+    "png": "cards/png/T07.png",
+    "kind": "title:phase",
+    "words": 6
+  },
+  {
+    "id": "T08",
+    "png": "cards/png/T08.png",
+    "kind": "title:phase",
+    "words": 4
+  },
+  {
+    "id": "T09",
+    "png": "cards/png/T09.png",
+    "kind": "title:lower",
+    "words": 8
+  },
+  {
+    "id": "T10",
+    "png": "cards/png/T10.png",
+    "kind": "title:big",
+    "words": 6
+  },
+  {
+    "id": "PC01",
+    "png": "cards/png/PC01.png",
+    "kind": "proof:chips",
+    "words": 14
+  },
+  {
+    "id": "PC02",
+    "png": "cards/png/PC02.png",
+    "kind": "proof:chips",
+    "words": 10
+  },
+  {
+    "id": "PC03",
+    "png": "cards/png/PC03.png",
+    "kind": "proof:code",
+    "words": 16
+  },
+  {
+    "id": "PC04",
+    "png": "cards/png/PC04.png",
+    "kind": "proof:code",
+    "words": 24
+  },
+  {
+    "id": "PC05",
+    "png": "cards/png/PC05.png",
+    "kind": "proof:code",
+    "words": 29
+  },
+  {
+    "id": "PC06",
+    "png": "cards/png/PC06.png",
+    "kind": "proof:quote",
+    "words": 6
+  },
+  {
+    "id": "PC07",
+    "png": "cards/png/PC07.png",
+    "kind": "proof:code",
+    "words": 25
+  },
+  {
+    "id": "PC08",
+    "png": "cards/png/PC08.png",
+    "kind": "proof:quote_small",
+    "words": 6
+  },
+  {
+    "id": "PC09",
+    "png": "cards/png/PC09.png",
+    "kind": "proof:code",
+    "words": 32
+  },
+  {
+    "id": "PC10",
+    "png": "cards/png/PC10.png",
+    "kind": "proof:code",
+    "words": 15
+  },
+  {
+    "id": "PC11",
+    "png": "cards/png/PC11.png",
+    "kind": "proof:code",
+    "words": 29
+  },
+  {
+    "id": "AD01a",
+    "png": "cards/png/AD01a.png",
+    "kind": "diagram",
+    "words": 21
+  },
+  {
+    "id": "AD01b",
+    "png": "cards/png/AD01b.png",
+    "kind": "diagram",
+    "words": 53
+  },
+  {
+    "id": "EC01",
+    "png": "cards/png/EC01.png",
+    "kind": "end_card",
+    "words": 24
+  }
+]

@@ -1,5 +1,7 @@
 # MomentIQ (VidX) — Local-First AI Video Intelligence, Story Director & 360° Editing Engine
 
+> **Continuing this project? Start with [docs/HANDOFF.md](docs/HANDOFF.md)** (architecture, environment, Drive folder IDs, rebuild commands for the v0.9.2 4K film, promo v3, the Vantage video and the VFX vault, status and next steps). Planning and review artifacts are in [docs/handoff/](docs/handoff/).
+
 ![VidX Hero Showcase](docs/assets/vidx_hero_banner.jpg)
 
 **VidX** is an end-to-end, local-first AI video understanding, narrative story-planning, and deterministic editing engine built for **Insta360** (`.insv` / `.lrv` + native FlowState `.mp4` exports), action cameras, and **DJI Mic Mini** creator workflows.

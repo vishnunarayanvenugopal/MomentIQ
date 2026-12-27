@@ -1,0 +1,62 @@
+{
+  "source_url": "https://youtu.be/0M7NYwJRL5E",
+  "confirmed_speed": 1.2,
+  "adapter_file": "vishnu_qwen3_1_2x_qlora.safetensors",
+  "qlora_config": {
+    "r": 16,
+    "alpha": 32.0,
+    "start_talker_layer": 12
+  },
+  "val_loss_before": 4.2665,
+  "val_loss_after": 3.7177,
+  "refs": {
+    "dawn_anticipation": {
+      "wav_filename": "ref_dawn_anticipation_1_2x.wav",
+      "text": "So this video is about my current perspective, like current state of mind.",
+      "dur_sec": 4.82,
+      "wpm": 161.8,
+      "f0_hz": 189.0,
+      "snr_db": 32.76
+    },
+    "open_road_euphoria": {
+      "wav_filename": "ref_open_road_euphoria_1_2x.wav",
+      "text": "And if you see the customer later, they themselves don't want to always keep on tracking, visualizing those kind of things.",
+      "dur_sec": 7.14,
+      "wpm": 176.5,
+      "f0_hz": 179.1,
+      "snr_db": 27.45
+    },
+    "hushed_wonder_tension": {
+      "wav_filename": "ref_hushed_wonder_tension_1_2x.wav",
+      "text": "Psychology, human behavior, health and some of my personal priorities as well.",
+      "dur_sec": 5.08,
+      "wpm": 141.7,
+      "f0_hz": 148.6,
+      "snr_db": 21.42
+    },
+    "gritty_tired_honesty": {
+      "wav_filename": "ref_gritty_tired_honesty_1_2x.wav",
+      "text": "Also, I think health and health is one important thing which I can rely on, which is not going to change.",
+      "dur_sec": 7.44,
+      "wpm": 169.4,
+      "f0_hz": 167.8,
+      "snr_db": 34.87
+    },
+    "warm_smiling_gratitude": {
+      "wav_filename": "ref_warm_smiling_gratitude_1_2x.wav",
+      "text": "And it is a long-term investment on myself, my physical health, sleep, exercise, and sustainable living, those kind of things.",
+      "dur_sec": 7.8,
+      "wpm": 153.8,
+      "f0_hz": 162.2,
+      "snr_db": 39.37
+    },
+    "midnight_campfire_intimacy": {
+      "wav_filename": "ref_midnight_campfire_intimacy_1_2x.wav",
+      "text": "How it evolved and it's also about the personal evolution, like what building and tracking data changed in how I think.",
+      "dur_sec": 7.1,
+      "wpm": 177.5,
+      "f0_hz": 165.5,
+      "snr_db": 20.54
+    }
+  }
+}

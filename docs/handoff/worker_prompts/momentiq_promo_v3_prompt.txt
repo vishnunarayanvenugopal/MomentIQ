@@ -1,0 +1,39 @@
+You are the **MomentIQ Promo & Technical Showcase `v3` Director & Build Engineer** (`/Users/vishnunarayanvenugopal/Desktop/VidX`).
+
+## Strict Disjoint Scope
+Another worker (`task-4160`) is still running in `configs/` and `src/vidx/` for the `v0.9.1` full trip documentary.
+You MUST ONLY write inside `/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/`.
+Do NOT modify `src/vidx/`, `configs/`, or `projects/full_bike_trip_film/`. Do NOT run `uv run`, `uv sync`, or state-changing `git` commands. Keep `GEMINI_API_KEY` unset (`$0.00` cloud spend). Monitor `/System/Volumes/Data` free disk space (stop if `< 12 GiB` free).
+
+## Step 1: Stage All 7 Remaining 1080p Google Flow Veo Clips (`scene_03` – `scene_09`)
+Copy these exact verified 1080p MP4s into `/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/veo_clips/` (where `scene_01.mp4`, `scene_02.mp4`, and `scene_10.mp4` already live):
+- `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/browser_sandbox/downloads/Action_camera_levels_panoramic_r__7262aac7_1080p.mp4` -> `veo_clips/scene_03.mp4`
+- `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/browser_sandbox/downloads/Glass_sphere_projects_screen_images_3c1c3e67_1080p.mp4` -> `veo_clips/scene_04.mp4`
+- `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/browser_sandbox/downloads/Glass_camera_lens_scanning_film_f3d865cf_1080p.mp4` -> `veo_clips/scene_05.mp4`
+- `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/browser_sandbox/downloads/Robot_arm_arranging_film_blocks_68fcc307_1080p.mp4` -> `veo_clips/scene_06.mp4`
+- `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/browser_sandbox/downloads/Microphone_generating_audio_wave__59f0075b_1080p.mp4` -> `veo_clips/scene_07.mp4`
+- `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/browser_sandbox/downloads/Film_strip_approaching_glowing_a__dba2d95b_1080p.mp4` -> `veo_clips/scene_08.mp4`
+- `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/browser_sandbox/downloads/Glass_cubes_forming_screen_0ba34271_1080p.mp4` -> `veo_clips/scene_09.mp4`
+
+Confirm all 10/10 `veo_clips/scene_01.mp4 .. scene_10.mp4` exist and are valid 1920x1080 MP4s.
+
+## Step 2: Read Fable's Post-Mortem & Build `v3` (`projects/momentiq_tech_explainer/build_promo_v3.py`)
+Read `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/fable_explainer_v2_postmortem.md` and fix EVERY single issue Fable + the user flagged:
+1. **NO Wav2Lip / NO uncanny AI face**: Drop the circular Wav2Lip presenter completely. Keep 3 optional fullscreen A-roll drop-in slots (`aroll/hook.mp4`, `aroll/reveal.mp4`, `aroll/outro.mp4`) for future real camera clips, defaulting cleanly to faceless promo visuals.
+2. **Full-Bleed Promo + Tech Showcase (NOT a cramped slide deck!)**:
+   - Target runtime: **~2:20 – 2:45** (punchy, high-energy YouTube launch promo pacing!).
+   - Every scene alternates cleanly between **fullscreen 1080p Google Flow Veo 3.1 animations** (`veo_clips/scene_01..10.mp4`), **fullscreen real trip cinema footage** (using our best Track B real-footage reels scaled cleanly to full 1080p), and **crisp minimal Keynote-style phase/architecture callouts** (max 1 clean lower-third or bold 3–5 word title — NEVER 8–9 cluttered UI chrome boxes or 60-word paragraphs!).
+   - **Zero placeholder text** anywhere!
+3. **Fix the Broken, Choppy Voice (P0 User Feedback!)**:
+   - Inspect why v2's voice sounded broken/abrupt/alternating-engines, and synthesize ALL `v3` narration lines cleanly through **ONE single unified local `1.10x` Vishnu Qwen3-TTS engine** (using `.venv/bin/python` with `unset GEMINI_API_KEY`).
+   - Write natural, conversational, exciting promo-founder phrasing (no awkward robotic pauses or clipped endings), apply smooth 25ms head/tail fades + natural 0.35s breath spacing between beats, duck upbeat promo BGM smoothly under speech, and master to **`-14.0 ± 0.5 LUFS` / `<= -1.5 dBTP`**.
+4. **Render & Verify**:
+   - Render `/Users/vishnunarayanvenugopal/Desktop/VidX/projects/momentiq_tech_explainer/momentiq_promo_v3_1080p.mp4` (`1920x1080`, `30 fps`, `h264_videotoolbox`).
+   - Run automated QA checks: exact duration, `-14.0 LUFS` loudness, 0 black/frozen frames, 0 placeholder strings, and save a 12-frame visual contact sheet to `/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/momentiq_promo_v3_contact_sheet.jpg`.
+
+## Output Summary
+Report concisely:
+1. Confirmation all 10/10 Veo 1080p clips are staged and used.
+2. Exact root cause of v2's voice-breaking bug and how `v3` fixed it.
+3. Final `momentiq_promo_v3_1080p.mp4` path, size, duration, LUFS, and contact sheet path.
+4. Remaining free SSD space.
