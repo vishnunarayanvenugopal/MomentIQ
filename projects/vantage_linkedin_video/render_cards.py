@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import os
 import sys
 from pathlib import Path
 
@@ -22,7 +23,10 @@ HERE = Path(__file__).resolve().parent
 PLAN_PATH = HERE / "plan.yaml"
 CARDS = HERE / "cards"
 PNG_DIR = CARDS / "png"
-VANTAGE = Path("/Users/vishnunarayanvenugopal/Desktop/Vantage")
+# Vantage app checkout: VANTAGE_REPO env var if set, else plan.yaml meta.vantage_repo (the author's ~/Desktop/Vantage).
+VANTAGE = Path(
+    os.environ.get("VANTAGE_REPO") or yaml.safe_load(PLAN_PATH.read_text(encoding="utf-8"))["meta"]["vantage_repo"]
+).expanduser()
 
 W, H = 1920, 1080
 MARGIN = 64

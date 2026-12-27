@@ -4,7 +4,8 @@ Read this first if you cloned `github.com/vishnunarayanvenugopal/MomentIQ` and w
 The raw footage, rendered videos, model weights and music are **not** in git (see "What is not in git"). Everything needed to
 re-create them (code, configs, plans, prompts, checks) is.
 
-Last updated: 2026-12-27. Last committed film: **v0.9.2** (4K YouTube master, Vishnu 4-emotion voice).
+Last updated: 2026-12-27. Last committed film: **v0.9.2** (4K YouTube master, Vishnu 4-emotion voice),
+published at https://youtu.be/BdevWvdxwDE. Security and fresh-clone audit: section 13.
 
 ---
 
@@ -62,6 +63,16 @@ unset GEMINI_API_KEY                   # must stay unset; scripts also strip it
 .venv/bin/pytest -q                  # whole suite should pass
 ```
 
+What to expect from the tests: on the author's Mac (all local media present) 286 pass. On a fresh clone 264 pass and
+22 skip, because those 22 need footage, music or voice clips that are not in git. A skip is not a failure; a fail is.
+
+Two optional environment variables make the project scripts work on another machine:
+
+| Variable | Used by | Default |
+| --- | --- | --- |
+| `MOMENTIQ_REVIEW_DIR` | `build_promo_v3*.py`, `build_vantage_linkedin.py` (where review contact sheets are written) | the author's local review folder if it exists, otherwise inside the project folder |
+| `VANTAGE_REPO` | `build_vantage_linkedin.py`, `render_cards.py` | `meta.vantage_repo` in `plan.yaml` (`~/Desktop/Vantage` on the author's Mac) |
+
 Run scripts with `.venv/bin/python` (or `env -u GEMINI_API_KEY PYTHONPATH=src .venv/bin/python -m ...`), not bare `uv run`,
 inside the long builds (they call into subprocess FFmpeg and rely on the repo venv).
 
@@ -87,6 +98,18 @@ Planning/review documents in this repo were written by Claude Fable via the Clau
 | Camera DCIM | `18AJ2M0vAF105ZJsZKD7Rdz66DkG8j-EQ` |
 | MomentIQ VFX & B-roll vault | `1D6aUsRS8UeA5ALeN9tEPviN31zsdJqjo` |
 
+These IDs are not secrets on their own: an ID only opens a folder for an account that has been given access. All four
+are private. Checked on 2026-12-27 without a login: the three footage folders return "not found" and the vault folder and
+all 30 vault files redirect to sign-in. **Keep them private. Do not switch any of them to "anyone with the link"**, because
+the IDs are published here. To continue the work on the author's footage you need the author to share the folders with
+your Google account, then run `gdrive auth login` (or configure `rclone`) yourself.
+
+Known issue (2026-12-27): with the credentials currently on the author's Mac, `gdrive readonly ls <id>` and `rclone lsf`
+list the vault folder but return an empty list for the three footage folders. The IDs match the earlier crawl dumps, so
+the likely causes are a different Google account or a narrower OAuth scope. Confirm in the Drive web UI and re-authenticate
+before running the crawler. Also note that `rclone` warns its shared Google client ID is being retired; create your own
+client ID (https://rclone.org/drive/#making-your-own-client-id).
+
 Trip archive is about 200 GB; the local SSD cannot hold it, so the crawler streams one batch at a time with a **10 GB free-space
 hard floor** (see `docs/handoff/drive_200gb_audit_and_reprocess_plan.md`, `fable_full_film_master_plan.md`). Local working data
 sits under `projects/` (git-ignored): `full_bike_trip_film/{01_flat_streams,01_flat_streams_v2,01_memory_cinema,03_intel,04_plan,05_audio,06_render,07_verify}`,
@@ -95,7 +118,16 @@ sits under `projects/` (git-ignored): `full_bike_trip_film/{01_flat_streams,01_f
 ## 5. Rebuild the v0.9.2 4K film
 
 Prerequisites: flat streams extracted under `projects/full_bike_trip_film/01_flat_streams*` and the shot-window index
-(`03_intel/shot_window_index.sqlite`) built by the crawler; music vault in `assets/music_vault/` (local).
+(`03_intel/shot_window_index.sqlite`) built by the crawler; music vault in `assets/music_vault/` (local); and the memory
+cutaway plate image (below).
+
+Memory cutaway plate: the story YAMLs point `memory_cutaways.real_riders_axe.plate_image` (and, in v0.8.3 / v0.9.0,
+`police_pip.evidence_image`) at an absolute path in the author's local review folder
+(`~/.gemini/antigravity/brain/<session>/mem_real_02_both_riders_axe_pack_dawn_*.jpg`). That image is **not in git** (it
+shows two people's faces, so committing it is the author's call). It is only read when the rendered cutaway
+`projects/full_bike_trip_film/01_memory_cinema/mem_v083_02_real_riders_axe.mp4` is missing or stale. On another machine,
+either copy the rendered cutaway into `01_memory_cinema/`, or get the plate from the author and change `plate_image` to
+its new path (a repo-relative path works).
 
 ```bash
 cd MomentIQ
@@ -199,13 +231,16 @@ Work is split between one orchestrator and short-lived Claude CLI workers:
 ## 11. Known gaps and next steps
 
 1. **Wire the B-roll vault** into `m06_render/vfx.py` and story YAML (transitions and overlays by `blend_mode`).
-2. Ship the finished films: upload v0.9.2 to YouTube (thumbnail in `docs/handoff/thumbnails/`), post the Vantage video and the
-   MomentIQ architecture thumbnail to LinkedIn.
+2. Ship the rest: v0.9.2 is on YouTube (https://youtu.be/BdevWvdxwDE). Still to post: the Vantage video and the MomentIQ
+   architecture thumbnail on LinkedIn. That thumbnail (`docs/handoff/thumbnails/linkedin_momentiq_architecture_thumbnail.jpg`)
+   has an "OPEN SOURCE" chip, and the repo has no LICENSE yet: add a license first or regenerate the image without the chip.
+   The README uses a cropped copy without it (`docs/assets/momentiq_hero_pipeline.jpg`).
 3. Remaining 200 GB of Drive footage is only partly indexed; run `rolling_batch_crawler.py` batches (newest dates first) and confirm
    the Poondi Christmas jeep-dance contact sheet.
 4. Voice: the 1.1x/1.2x YouTube-trained QLoRA adapters and extra field-emotion refs exist locally (`assets/voice_refs/creator_*`,
    not committed; adapters are about 42 MB each). The shipped voice uses ICL with the 4 tracked refs (alpha 0).
-5. `README.md` still describes the v0.2 Kokoro-era pipeline and benchmarks; update it to v0.9.x.
+5. No `LICENSE` file. Until one is added the code is "all rights reserved" by default, and nothing should call the project
+   open source. Recommended: MIT or Apache-2.0 for the code, with the voice recordings excluded from the grant.
 6. Google Vids export is manual (no API); Flow clips are manual downloads.
 7. No CI; run `.venv/bin/pytest -q` before every commit.
 
@@ -216,7 +251,40 @@ Work is split between one orchestrator and short-lived Claude CLI workers:
 | Raw footage, `projects/*` renders, `*.mp4/*.wav` | size | Drive folders in section 4; rebuild with section 5-7 commands |
 | Music (`assets/music_vault`, `music_library`) | licensing/size | CC BY 4.0 tracks (e.g. Scott Buckley); rebuild `music_catalog.json` with `m05_audio/music_vault.py` |
 | `assets/luts/*.cube` | local grading LUTs | recreate or re-author (`m06_render/color.py` applies them) |
-| Voice adapters and extra refs (`assets/voice_refs/creator_youtube_*`, `creator_field_emotions_v083`) | personal voice data, 40 MB+ | local backup only |
+| Voice adapters and extra refs (`assets/voice_refs/creator_youtube_*`, `creator_field_emotions_v083`, `creator_dji_mic` audio; `*.safetensors`) | personal voice data, 40 MB+ | local backup only; `.gitignore` blocks `*.safetensors`. Tests that need them skip |
+| Memory cutaway plate images (`mem_real_02_*.jpg`, `mem_01_police_evidence_*.jpg`) | personal photo with faces; lives in the author's review folder | ask the author; see section 5 |
+| Review contact sheets and thumbnails | generated | regenerated by the `qa` / `packet` stages; README copies are in `docs/assets/` |
+| The Vantage app repo | separate project | needed only for section 7; set `VANTAGE_REPO` |
 | Model weights | size | auto-download from Hugging Face |
 | Vendored Wav2Lip | third party, abandoned | `git clone` upstream if you need it |
 | Secrets | none are stored; `.gitignore` blocks `.env*`, `*credentials*.json`, `*token*.json` | n/a |
+
+
+## 13. Security and privacy audit (2026-12-27)
+
+Scope: every tracked file and the full history of every ref (15 commits, 6 tags, 2 local branches), scanned with
+`git log --all -p` and pattern searches. The repository is **public**.
+
+| Check | Result |
+| --- | --- |
+| API keys, OAuth secrets, tokens, private keys, cookies, service-account JSON, `.env` files | none, in the tree or in history. The only key-shaped string is the test dummy `sk-should-never-be-used` in `tests/test_v090_shot_window_index.py` |
+| How keys are used | read from the environment only (`GEMINI_API_KEY`), or from `gcloud auth print-access-token` at run time. Nothing is hard-coded |
+| Email addresses and phone numbers | the commit author email (normal git metadata, visible to anyone). None in file contents. No phone numbers |
+| Deleted-but-still-in-history files | none; every path ever committed is still in the tree |
+| Largest file | `assets/voice_refs/vishnu_emotions/raw_combined.wav`, 2.8 MB. Nothing near the 50 MB limit |
+| Image metadata | no EXIF or GPS in any tracked image |
+| Absolute local paths | about 330 occurrences of `/Users/<mac-username>/...` in plans, prompts, manifests and reports. They reveal the macOS username (the same as the public GitHub handle) and folder names, nothing else. Left as they are; the ones that broke scripts on other machines were made portable |
+| Drive IDs | 4 folder IDs (section 4) and 30 file IDs (`projects/momentiq_broll_vault/vault_index.json`). All private; see section 4 |
+| Health or financial data, government IDs, home address, GPS tracks | none |
+
+Things to be aware of (no action was forced, these are the author's choices):
+
+* **Voice recordings are biometric data.** `assets/voice_refs/vishnu_emotions/` is public on purpose. See
+  `assets/voice_refs/README.md` for the notice and what withdrawal would involve.
+* **Other people appear in the material.** The story YAMLs, plans and reviews describe a co-rider, a shop owner (by the
+  honorific "Chechi", no name), villagers and one anecdote about a drunk stranger. The README contact sheet shows the
+  author and co-rider. All of it is also in the published film; none of it includes names, contacts or addresses.
+* **Never commit** `gdrive` / `rclone` credentials, `.env` files or the voice adapters. `.gitignore` now blocks the
+  common key and credential file types, but `git add -f` bypasses it.
+* If a secret is ever committed: rotate it first, then remove it. Do not rely on a history rewrite alone, because a
+  public repo may already have been cloned.

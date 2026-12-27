@@ -1,153 +1,411 @@
-# MomentIQ (VidX) — Local-First AI Video Intelligence, Story Director & 360° Editing Engine
+<div align="center">
 
-> **Continuing this project? Start with [docs/HANDOFF.md](docs/HANDOFF.md)** (architecture, environment, Drive folder IDs, rebuild commands for the v0.9.2 4K film, promo v3, the Vantage video and the VFX vault, status and next steps). Planning and review artifacts are in [docs/handoff/](docs/handoff/).
+# MomentIQ
 
-![VidX Hero Showcase](docs/assets/vidx_hero_banner.jpg)
+### Turn a 200 GB pile of raw 360° trip footage into a narrated 4K documentary, entirely on one Mac.
 
-**VidX** is an end-to-end, local-first AI video understanding, narrative story-planning, and deterministic editing engine built for **Insta360** (`.insv` / `.lrv` + native FlowState `.mp4` exports), action cameras, and **DJI Mic Mini** creator workflows.
+[![Watch the film](https://img.shields.io/badge/Watch-Five%20Summits%20Unplanned-FF0000?logo=youtube&logoColor=white)](https://youtu.be/BdevWvdxwDE)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-MLX%20%2B%20VideoToolbox-000000?logo=apple&logoColor=white)
+![Cloud spend](https://img.shields.io/badge/cloud%20spend-%240.00-2EA44F)
+![Output](https://img.shields.io/badge/output-4K%20UHD%20%C2%B7%20%E2%88%9214%20LUFS-0A7BBB)
+![License](https://img.shields.io/badge/license-not%20chosen%20yet-lightgrey)
 
-Running 100% locally on Apple Silicon Metal (`mlx-vlm`, `mlx-whisper`, `mlx-audio` `Kokoro-82M`, `ocrmac`, OpenCV, and FFmpeg) with **\$0.00 unapproved cloud spend**, VidX turns massive Google Drive trip folders into emotionally paced, narrated, conversation-aware **16:9 YouTube Story Films** and **9:16 Instagram Highlight Reels**.
+![MomentIQ pipeline: 360° lens and IMU, 4-angle reframe, Whisper and Qwen3-VL, story compiler, 4-emotion voice, 3 quality gates to 4K](docs/assets/momentiq_hero_pipeline.jpg)
 
----
+**[Watch the film](https://youtu.be/BdevWvdxwDE)** · **[Quickstart](#quickstart)** · **[How it works](#how-it-works)** · **[Project map](#project-map)** · **[Continue the work: HANDOFF](docs/HANDOFF.md)**
 
-## Visual & Audio Capabilities
-
-![Multi-Cam, Speaker-Aware Karaoke & Audio Mastering](docs/assets/vidx_multicam_and_captions.jpg)
-
-- **FlowState-First 360° Ingestion & Horizon-Lock Stabilization (`m01_ingest`, `m01_reframe`, `m08_catalog`)**:
-  - Automatically pairs raw `.insv` + `.lrv` files and prioritizes pre-exported native Insta360 FlowState `.mp4` streams from Google Drive so downstream re-edits never re-decode raw 360° footage.
-  - Parses Insta360's embedded `0x0300` 1000 Hz IMU trailer (`8db42d694ccc418790edff439fe026bf`) and applies a 2-pass affine sub-pixel trajectory stabilizer to shaky multi-view crops.
-- **Multimodal Local Intelligence (`m02_triage`, `m03_intel`)**:
-  - Scene boundary detection, VQA blur/exposure/occlusion quarantine, contact-sheet auditing, local `Qwen3-VL-4B-Instruct-4bit` shot understanding, `ocrmac` signboard reading, parent-level `mlx-whisper` speech extraction with 1-word wind-burst rejection, and date/gap episode clustering.
-- **Audio-First Elastic Story Director (`m04_director`)**:
-  - Expands rough creator notes into multi-act narrative arcs (`story_enhancer.py`, `story_film.py`), pre-synthesizing calm speech *before* timeline cutting so every clip holds (`lead_in + natural_speech + visual_payoff_hold`) without rushed `atempo` speed-ups or premature scene cuts.
-  - Supports synchronized multi-cam 360° cutaways (e.g., cutting from `front_pov` speaking inside a tent directly to `rear_selfie` tapping a camping lantern on the exact timestamp).
-- **Calm Indian Neural Storyteller + Live Conversation Mastering (`m05_audio`)**:
-  - Synthesizes warm, unhurried Indian-accented narration via local **`Kokoro-82M`** (`hm_psi,hm_omega` on native `lang_code='h'` Indian G2P at `0.88x` speed, ~132 WPM).
-  - Prioritizes real recorded dialogue whenever present, layers multi-movement mood soundtracks, applies 4-guard `sidechaincompress` music ducking, and masters to **`-14.0 LUFS`** (`-1.5 dBTP`).
-- **Speaker-Aware Kinetic Karaoke & Automated QA (`m06_render`, `m07_verify`)**:
-  - Renders 3–5 word kinetic karaoke captions with **Creator Gold** highlights for Storyteller narration and **Cyan** highlights for live human conversations, chapter badges, starry-night-safe `blackdetect`/`freezedetect` verification, and pre/at/post-cut contact sheets.
+</div>
 
 ---
 
-## System Architecture
+## What it is
 
-### 1. End-to-End 7-Phase Pipeline
+MomentIQ (Python package name: **`vidx`**) is a local-first video intelligence and story-editing engine. Point it at a trip
+archive of Insta360 360° footage, DJI Mic audio and phone clips, and it:
+
+1. understands every shot with local models (speech, vision, on-screen text),
+2. compiles a plain-text story file into an exact edit plan,
+3. narrates it in the author's own cloned voice,
+4. renders it with FFmpeg, and
+5. **refuses to ship** unless three automated quality gates pass.
+
+Nothing is sent to a paid API. A cost guard keeps cloud spend at $0.00.
+
+## See the result
+
+<div align="center">
+
+[![Five Summits Unplanned on YouTube](docs/assets/five_summits_youtube_thumbnail.jpg)](https://youtu.be/BdevWvdxwDE)
+
+**▶ [Five Summits Unplanned: 200GB Western Ghats Bike Trip](https://youtu.be/BdevWvdxwDE)**
+15 minutes · 3840×2160 · a cold open and 6 chapters · 147 beats · mastered to −14 LUFS
+
+</div>
+
+Twelve frames sampled across the finished 4K master, straight from the automated review sheet:
+
+![Contact sheet of the v0.9.2 4K film](docs/assets/v092_4k_film_contact_sheet.jpg)
+
+<details>
+<summary><b>More visuals:</b> the project explainer video and the VFX vault</summary>
+
+<br/>
+
+**MomentIQ promo v3**, a faceless 1080p explainer of the six pipeline phases, built by `projects/momentiq_tech_explainer/build_promo_v3.py`:
+
+![Contact sheet of the MomentIQ promo v3](docs/assets/promo_v3_contact_sheet.jpg)
+
+**VFX and B-roll vault**: 30 reusable 8-second clips (wipes, overlay loops, plates, cutaways, brand backdrops) indexed in
+`projects/momentiq_broll_vault/vault_index.json`.
+
+Overlay loops and wipes (generated on black so they can be screen-blended):
+
+![VFX vault overlay loops](docs/assets/vfx_vault_overlays_strip.jpg)
+
+Establishing plates and brand backdrops:
+
+![VFX vault plates](docs/assets/vfx_vault_plates_strip.jpg)
+
+</details>
+
+### Before and after: a vault overlay on a graded shot
+
+Left is the shot on its own. Right is the same frame with an ember overlay from the vault screen-blended on top
+(`blend=all_mode=screen`). In the pipeline the order is always grade first, then VFX.
+
+![Before and after: ember overlay screen-blended over a graded shot](docs/assets/vfx_vault_blend_before_after.jpg)
+
+> The vault is generated and indexed, but not yet wired into the renderer. See the [roadmap](#roadmap).
+
+## Features
+
+| | Feature | What it does | Where |
+| --- | --- | --- | --- |
+| 🎥 | **360° ingest and reframe** | Pairs `.insv`/`.lrv`, reads the Insta360 IMU trailer, projects 360° to flat views, 2-pass stabilizer, gyro roll correction | `m01_ingest`, `m01_reframe` |
+| ✂️ | **Triage** | Scene cuts, blur / exposure / occlusion quarantine, contact sheets | `m02_triage` |
+| 🧠 | **Local intelligence** | Qwen3-VL shot understanding, Apple Vision OCR for signs, Whisper speech, episode clustering | `m03_intel` |
+| 🗂️ | **Shot-window index** | SQLite index of every usable window, filled by a disk-safe crawler that streams Drive one batch at a time (10 GB free-space floor) | `m03_intel` |
+| 📝 | **Declarative story compiler** | A story YAML lists chapters, beats, narration and *queries*; the compiler resolves them to an exact plan JSON | `m04_director` |
+| ⏱️ | **Audio-first pacing** | Narration is synthesized *before* cutting, so each clip is `lead-in + speech + payoff hold`. No speed-squeezed voice | `m04_director`, `m05_audio` |
+| 🎙️ | **Cloned-voice narration** | Qwen3-TTS conditioned on one reference clip per emotion (excited, warm, playful, tense), with a content-addressed cache | `m05_audio` |
+| 🎵 | **Music and mastering** | Music vault with downbeat snapping, mid-band ducking under voice, 2-pass −14 LUFS master | `m05_audio` |
+| 🎨 | **Grade, then VFX** | Colour grade before effects, 2.5D text, kinetic captions as Pillow PNG overlays | `m06_render` |
+| 🖥️ | **Chunked 4K render** | Cut-aligned chunks through VideoToolbox (H.264 / HEVC) | `m06_render` |
+| 🚦 | **Three fail-closed gates** | Black / freeze / loudness QA, an edit judge, and Qwen3-VL visual grounding. Any failure blocks the release | `m07_verify`, `m09_judge` |
+| 💸 | **$0 cost guard** | Paid API keys are stripped from the environment and a guard refuses unapproved spend | `core/cost_guard.py` |
+
+## How it works
+
+### Architecture
+
+```mermaid
+flowchart LR
+    subgraph IN["Inputs"]
+        DRIVE[("Google Drive<br/>trip archive, about 200 GB")]
+        STORY["Story YAML<br/>configs/story_*.yaml"]
+        REFS["4 voice references<br/>wav + transcript"]
+        MUSIC["Music vault<br/>local, CC BY tracks"]
+    end
+
+    subgraph MAC["One Apple Silicon Mac, no paid APIs"]
+        direction LR
+        M1["m01 ingest + reframe<br/>360° to flat views"]
+        M2["m02 triage<br/>cuts + quarantine"]
+        M3["m03 intel<br/>Whisper · Qwen3-VL · OCR"]
+        IDX[("shot-window index<br/>SQLite")]
+        M4["m04 director<br/>story compiler"]
+        M5["m05 audio<br/>voice · music · master"]
+        M6["m06 render<br/>grade · VFX · captions"]
+        GATE{"3 fail-closed gates<br/>m07 verify · m09 judge"}
+    end
+
+    OUT(["4K master<br/>3840×2160, −14 LUFS"])
+
+    DRIVE --> M1 --> M2 --> M3 --> IDX
+    STORY --> M4
+    IDX --> M4
+    REFS --> M5
+    MUSIC --> M5
+    M4 --> M5 --> M6 --> GATE
+    GATE -- pass --> OUT
+    GATE -- "fail: fix the plan, re-render" --> M4
+```
+
+### Building a film, stage by stage
+
+Each stage reads the previous stage's JSON, so any stage can be re-run on its own.
 
 ```mermaid
 flowchart TD
-    subgraph Source["Google Drive / Local Raw Media"]
-        GD["Google Drive Trip Folder\n(FlowState .mp4 + Originals .insv/.lrv)"]
-    end
-
-    subgraph Phase1["Phase 1: Ingest, Multi-View & Stabilization"]
-        ING["m01_ingest + m08_catalog\nFlowState-First Discovery & Pairing"]
-        REF["m01_reframe + stabilize.py\nVLM View Selection + 2-Pass Horizon Lock"]
-    end
-
-    subgraph Phase2_3["Phases 2 & 3: Triage & Multimodal Intelligence (Apple Silicon MLX)"]
-        TRI["m02_triage\nPySceneDetect + Blur/Occlusion Quarantine"]
-        VLM["Qwen3-VL-4B-4bit + ocrmac\nVisual Action, Emotion & Signboard Tags"]
-        ASR["mlx-whisper ASR\nParent-Level Dialogue + Wind-Noise Filter"]
-        EPI["Episode Clustering\nSeparates Distinct Trips & Dates"]
-    end
-
-    subgraph Phase4["Phase 4: Audio-First Story Director"]
-        ENH["story_enhancer.py\nUser Story Outline -> Multi-Act Arc"]
-        TTS_PRE["Kokoro-82M Pre-Timing\nExact Calm Indian Speech Duration"]
-        DIR["story_film.py / director.py\nElastic Clip Sizing + Payoff Holds + Multi-Cam Cuts"]
-    end
-
-    subgraph Phase5_7["Phases 5-7: Audio Mastering, Render & Automated QA"]
-        AUD["m05_audio\nLive Voice Priority + 3-Movement Score\nSidechain Ducking + 2-Pass -14 LUFS"]
-        REN["m06_render\nFFmpeg xfade + Kinetic Karaoke PNG Overlays"]
-        VER["m07_verify\nBlack/Freeze/Loudness QA + Cut Verify Sheets"]
-    end
-
-    GD --> ING --> REF --> TRI
-    TRI --> VLM & ASR --> EPI --> ENH
-    ENH --> TTS_PRE --> DIR --> AUD --> REN --> VER
+    A["compile<br/>story YAML to plan JSON, preflight, plan-level judge"] --> B["orient<br/>orientation audit of every clip"]
+    B --> C["audio<br/>narration from cache, music, −14 LUFS master"]
+    C --> D["render<br/>chunked VideoToolbox, 3840×2160"]
+    D --> E{"gates"}
+    E -- "all 3 pass" --> F["packet<br/>16-frame review sheet"]
+    E -- "any fails" --> X["blocked: fix the plan"]
+    X --> A
+    F --> G["re-voice (optional)<br/>vo · fit · master · remux · verify"]
+    G --> H(["final master<br/>new audio on the same picture, no re-render"])
 ```
 
-### 2. Audio-First Elastic Pacing & Mastering Signal Flow
+### Why narration comes first
 
 ```mermaid
 sequenceDiagram
-    participant Dir as Phase 4 Director
-    participant Kokoro as Kokoro-82M (hm_psi,hm_omega, lang='h')
-    participant Mix as Phase 5 Audio Engine
-    participant FF as Phase 6 FFmpeg Renderer
+    participant Y as Story YAML
+    participant D as Director (m04)
+    participant T as Voice (m05, Qwen3-TTS)
+    participant R as Renderer (m06)
+    participant G as Gates (m07, m09)
 
-    Dir->>Kokoro: Pre-synthesize calm narration (0.88x speed)
-    Kokoro-->>Dir: Exact natural speech duration (e.g. 6.40s)
-    Dir->>Dir: Size clip = lead_in (0.32s) + speech (6.40s) + visual_payoff_hold (2.50s)
-    Dir->>Mix: EditPlan JSON (Dialogue windows + Storyteller lines + Scenic Swells)
-    Mix->>Mix: Branch A (Live Conversation) -> Bandpass + Dynamic Compression
-    Mix->>Mix: Branch B (Silent Visual) -> Cached Kokoro VO + (-11 dB) Native Ambience
-    Mix->>Mix: 3-Movement Music Score -> Sidechain Duck (-14 dB under voice, full swell on scenic)
-    Mix->>FF: 2-Pass EBU R128 Master WAV (-14.0 LUFS) + Frame-Synced Karaoke Cues
-    FF-->>FF: Render 16:9 Film & 9:16 Reel + Run Phase 7 Verification
+    Y->>D: beats, narration lines, emotion tags, shot queries
+    D->>T: synthesize each line with its emotion reference
+    T-->>D: measured speech duration (cached by content digest)
+    D->>D: size each clip = lead-in + speech + payoff hold
+    D->>R: plan JSON (exact in/out points)
+    R->>G: rendered film
+    G-->>D: pass, or a list of defects to fix
 ```
 
----
+## Quickstart
 
-## Repository Structure
-
-```text
-VidX/
-├── configs/                        # Reframe presets, triage thresholds & local MLX config
-├── datasets/                       # Teacher-to-student director pacing distillation logs (.jsonl)
-├── docs/assets/                    # Architecture & visual showcase banners
-├── releases/v0.1.0/                # Frozen v0.1.0 verified storylines & QA reports
-├── src/vidx/
-│   ├── core/                       # Pydantic schemas, strict $0 GCP cost guard & ledger
-│   ├── m01_ingest/                 # .insv/.lrv pairing, metadata & timestamp extraction
-│   ├── m01_reframe/                # 360° v360 projection, VLM angle selector & 2-pass stabilizer
-│   ├── m02_triage/                 # Cut detection, VQA scoring, quarantine & contact sheets
-│   ├── m03_intel/                  # Qwen3-VL, ocrmac, mlx-whisper ASR & episode clustering
-│   ├── m04_director/               # Elastic story compiler, user outline enhancer & 32-beat film director
-│   ├── m05_audio/                  # Kokoro-82M Indian TTS, mood score composer & -14 LUFS mastering
-│   ├── m06_render/                 # FFmpeg xfade graph, slow-mo setpts & kinetic karaoke renderer
-│   ├── m07_verify/                 # Automated black/freeze/overlap detector & cut verify sheets
-│   ├── m08_catalog/                # Google Drive FlowState-first batch runner & CSV human feedback loop
-│   └── m09_judge/                  # Automated rubric judge & scorecard generator
-└── tests/                          # 16 unit & full end-to-end integration tests
-```
-
----
-
-## Verified Release Benchmarks (`v0.2.0` & Frozen `v0.1.0`)
-
-![MomentIQ v0.2.0 Live Showcase](docs/assets/vidx_v02_live_showcase.jpg)
-
-| Deliverable | Release | Format | Duration | Structure | Master Loudness | Automated QA |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Wayanad Ultimate Cut** | **`v0.2.0`** | `16:9` (`1280x720` @ `30fps`) | **`6m 40.6s`** (`400.6s`) | `38` beats (`26` calm Indian VO + `8` live conversations + `4` 2.5D VFX/scenic swells + 4-movement studio score) | `-14.04 LUFS` | `PASS` (`0` defects) |
-| **Wayanad Highlight Reel** | **`v0.2.0`** | `9:16` (`720x1280` @ `30fps`) | **`3m 10.5s`** (`190.5s`) | `19` beats (`12` calm Indian VO + `5` live conversations + `2` 2.5D VFX/scenic swells) | `-14.04 LUFS` | `PASS` (`0` defects) |
-| **Wayanad Extended Cut** | `v0.1.0` | `16:9` (`1280x720` @ `30fps`) | `5m 30.7s` (`330.7s`) | `32` beats (`24` calm Indian VO + `5` live conversations + `3` scenic swells) | `-13.97 LUFS` | `PASS` (`0` defects) |
-| **Mall of Asia Christmas Night** | `v0.1.0` | `16:9` & `9:16` | `44.2s` / `35.8s` | Separate auto-clustered Dec 16 episode | `-14.22 LUFS` | `PASS` (`0` defects) |
-
----
-
-## Upcoming `v0.2` Roadmap: Mesmerising 360° VFX, Real Music Vault & Bilingual Camp Audio
-
-![VidX v0.2 VFX Roadmap](docs/assets/vidx_vfx_roadmap_preview.jpg)
-
-- **Phase A — Missing Drive Footage & Bilingual Camp Conversations**: Ingest remaining night-star & morning outside-tent clips from Google Drive + upgrade ASR to bilingual Malayalam/Manglish + Indian-English dual-pass (`whisper-large-v3-turbo`) so every candid outside-tent laugh and Maggi debate plays live with cinema subtitles.
-- **Phase B — Real Music Vault, Downbeat Snapping & Mid-Band Stem Ducking**: Replace synthetic pads with real acoustic/indie/cinematic tracks indexed by `librosa` bar-1 downbeats and `CLAP` mood embeddings, ducking only the `300 Hz–4 kHz` vocal pocket so rhythm and bass groove stay alive.
-- **Phase C — Night-Star Astro Enhancement & Dynamic 360° Virtual Cameraman**: Dedicated night-sky/valley star-glow lifting, campfire ember slow-motion, smooth spline `(yaw, pitch, fov, roll)` 360° camera moves, Tiny-Planet-to-Horizon unwraps, speed-ramp whip-pans, and dual-lens live reaction PiP.
-- **Phase D — Hero Compositing VFX (`SAM 2` + `Depth Anything V2`)**:
-  - **2.5D Text Behind & Over Subject**: Giant location titles (`WAYANAD`, `6:57 AM`) masked cleanly behind moving riders, tents, and mountain ridges.
-  - **Locked-Plate 3× Clone Multiplicity**: Same person appearing 3–4 times simultaneously in one campsite scene interacting and talking across zones.
-
----
-
-## Quick Start & Verification
+You need an **Apple Silicon Mac**, **Python 3.11+**, **FFmpeg 7+** and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
-# Run full unit & end-to-end integration test suite (20 tests)
-uv run pytest
-
-# Inspect CLI commands
-uv run vidx --help
+git clone https://github.com/vishnunarayanvenugopal/MomentIQ.git
+cd MomentIQ
+uv sync --extra dev          # creates .venv from pyproject.toml / uv.lock
+unset GEMINI_API_KEY         # must stay unset; the cost guard enforces $0.00
+.venv/bin/pytest -q          # the suite should pass (media-dependent tests skip on a fresh clone)
+.venv/bin/vidx --help        # list the CLI commands
 ```
+
+Try it on a folder of your own clips:
+
+```bash
+.venv/bin/vidx phase1 /path/to/raw_videos -p mytrip -a 16:9   # ingest + reframe 360° to flat views
+.venv/bin/vidx triage -p mytrip -a 16:9                       # cut into shots, quarantine bad ones
+.venv/bin/vidx enrich-local -p mytrip                         # local OCR + vision model + episodes
+.venv/bin/vidx run-from-triage -p mytrip -s "Morning ride into the hills"   # plan, audio, render, verify
+```
+
+Everything a run produces lands under `projects/<name>/`, which is git-ignored.
+
+<details>
+<summary><b>Setup details and gotchas</b></summary>
+
+<br/>
+
+- Run long builds with `.venv/bin/python` (or `env -u GEMINI_API_KEY PYTHONPATH=src .venv/bin/python -m ...`), not bare `uv run`.
+- Text on video is drawn as **Pillow PNG overlays**. The pipeline does not use FFmpeg's `drawtext`, `subtitles` or `ass`
+  filters, so a minimal FFmpeg build is fine.
+- Hardware encode uses VideoToolbox, so the render stages are macOS-only.
+- The Drive catalog commands use a `gdrive` CLI that you authenticate yourself. No credentials are stored in this repo.
+- Two optional environment variables help on a machine that is not the author's:
+  `MOMENTIQ_REVIEW_DIR` (where review contact sheets are written) and `VANTAGE_REPO` (path to the separate Vantage app,
+  only needed for the Vantage video).
+
+</details>
+
+<details>
+<summary><b>Models (all local, downloaded from Hugging Face on first use)</b></summary>
+
+<br/>
+
+| Use | Model |
+| --- | --- |
+| Narration (primary, cloned voice) | `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` |
+| Narration (neutral fallback) | `mlx-community/chatterbox-turbo-8bit`, `mlx-community/Chatterbox-TTS-8bit`, Kokoro-82M |
+| Speech recognition and read-back | `mlx-community/whisper-large-v3-turbo` (also `whisper-small-mlx`) |
+| Visual understanding and grounding | `mlx-community/Qwen3-VL-4B-Instruct-4bit` (via `mlx-vlm`) |
+| OCR | `ocrmac` (Apple Vision) |
+
+</details>
+
+<details>
+<summary><b>Commands: rebuild the v0.9.2 4K film</b></summary>
+
+<br/>
+
+This needs the author's footage and index, which are not in git (see [what is not in this repo](#what-is-not-in-this-repo)).
+
+```bash
+# 1. compile plan + preflight + judge, synthesize narration, audio master, orientation audit
+env -u GEMINI_API_KEY PYTHONPATH=src .venv/bin/python -m vidx.m04_director.build_v090_full_film \
+  --story-yaml configs/story_v092_final_4k_youtube.yaml --stages compile,orient,audio
+
+# 2. chunked 4K render, then the fail-closed gates and the review packet
+env -u GEMINI_API_KEY PYTHONPATH=src .venv/bin/python -m vidx.m04_director.build_v090_full_film \
+  --story-yaml configs/story_v092_final_4k_youtube.yaml --stages render,gates,packet
+
+# 3. re-voice with the 4 emotion references and remux onto the existing picture (no re-render)
+env -u GEMINI_API_KEY PYTHONPATH=src .venv/bin/python -m vidx.m04_director.build_v092_vishnu_4emo_vo \
+  --stages vo,fit,master,remux,verify
+```
+
+Full walkthrough: [docs/HANDOFF.md, section 5](docs/HANDOFF.md#5-rebuild-the-v092-4k-film).
+
+</details>
+
+<details>
+<summary><b>Commands: rebuild the promo and the Vantage video</b></summary>
+
+<br/>
+
+```bash
+# MomentIQ promo v3 (neutral voice)
+.venv/bin/python projects/momentiq_tech_explainer/build_promo_v3.py voice
+.venv/bin/python projects/momentiq_tech_explainer/build_promo_v3.py build
+.venv/bin/python projects/momentiq_tech_explainer/build_promo_v3.py qa
+
+# MomentIQ promo v3 (cloned voice, 4 emotion references)
+.venv/bin/python projects/momentiq_tech_explainer/build_promo_v3_vishnu.py voice
+.venv/bin/python projects/momentiq_tech_explainer/build_promo_v3_vishnu.py build
+.venv/bin/python projects/momentiq_tech_explainer/build_promo_v3_vishnu.py qa
+
+# Vantage LinkedIn video (16:9 and 4:5); add --stub to build with placeholder media
+env -u GEMINI_API_KEY .venv/bin/python projects/vantage_linkedin_video/build_vantage_linkedin.py all
+```
+
+Inputs, manual steps and outputs: [docs/HANDOFF.md, sections 6 and 7](docs/HANDOFF.md#6-rebuild-momentiq-promo-v3).
+
+</details>
+
+<details>
+<summary><b>What a story file looks like</b></summary>
+
+<br/>
+
+A film is declared in YAML. This is a shortened excerpt of `configs/story_v092_final_4k_youtube.yaml`:
+
+```yaml
+version: "0.9.2"
+
+plan:
+  title: "Five Summits Unplanned (v0.9.2 Final 4K YouTube Master)"
+  format_preset: youtube_vlog_16x9
+  width: 3840
+  height: 2160
+  fps: 30.0
+  target_lufs: -14.0
+  music_mood: multi_movement_vault
+
+roots:                      # aliases for footage folders (local, not in git)
+  full: projects/full_bike_trip_film/01_flat_streams
+  v2: projects/full_bike_trip_film/01_flat_streams_v2
+
+defaults:
+  vo_wpm: 140
+  vo_lead_in_sec: 0.36
+  max_clip_sec: 9.8
+
+beats:
+  - id: cold_01_checkpost   # 147 beats follow: cold open, then chapters 1 to 6
+    ...
+```
+
+</details>
+
+## Project map
+
+```text
+MomentIQ/
+├── README.md
+├── pyproject.toml, uv.lock      # package "vidx", CLI entry point `vidx`
+├── src/vidx/
+│   ├── core/                    # schemas, $0 cost guard, cost ledger
+│   ├── m01_ingest/              # .insv/.lrv pairing, telemetry
+│   ├── m01_reframe/             # 360° projection, stabilizer, IMU gyro roll
+│   ├── m02_triage/              # scene cuts, quality quarantine, contact sheets
+│   ├── m03_intel/               # Whisper, Qwen3-VL, OCR, shot-window index, crawler
+│   ├── m04_director/            # declarative compiler, full-film runner, voice builders
+│   ├── m05_audio/               # narration (TTS), music vault, ducking, mastering
+│   ├── m06_render/              # colour, VFX, memory cutaways, chunked render
+│   ├── m07_verify/              # black / freeze / loudness QA
+│   ├── m08_catalog/             # Drive batch discovery, CSV feedback loop
+│   ├── m09_judge/               # edit judge, visual grounding
+│   └── cli.py                   # `vidx` commands
+├── configs/                     # story YAMLs (v0.8.3 to v0.9.2), reframe presets, triage thresholds
+├── tests/                       # 22 test files, run with .venv/bin/pytest -q
+├── projects/                    # git-ignored working data; only these recipes are tracked:
+│   ├── momentiq_tech_explainer/ #   promo v3 build scripts, plan, tests
+│   ├── vantage_linkedin_video/  #   Vantage video build, plan, prompts, tests
+│   ├── momentiq_broll_vault/    #   VFX vault index and prompts
+│   └── full_bike_trip_film/     #   plans and reviews only (footage and renders stay local)
+├── assets/
+│   ├── voice_refs/              # 4 emotion references (wav + transcript) and manifests
+│   └── music_vault/             # LICENSES.json only; audio is local
+├── datasets/                    # director pacing few-shots (.jsonl)
+├── releases/                    # frozen storylines and QA reports, v0.1.0 to v0.6.0
+└── docs/
+    ├── HANDOFF.md               # start here to continue the work
+    ├── handoff/                 # plans, reviews, worker prompts, thumbnails
+    └── assets/                  # images used by this README
+```
+
+## What is not in this repo
+
+The code, configs, plans and prompts are here. The heavy or personal inputs are not:
+
+| Not in git | Why | How to get it |
+| --- | --- | --- |
+| Raw footage, renders, `*.mp4` / `*.wav` | size (about 200 GB) | The author's private Google Drive; see [HANDOFF section 4](docs/HANDOFF.md#4-where-the-raw-data-lives-google-drive) |
+| Music tracks | licensing and size | CC BY 4.0 tracks listed in `assets/music_vault/LICENSES.json` |
+| Model weights | size | Downloaded from Hugging Face on first use |
+| Voice adapters and extra voice references | personal voice data | Local backup only |
+| Secrets | none are stored | `.gitignore` blocks `.env*`, key and credential files |
+
+With your own footage the pipeline runs from a clone. Rebuilding the author's exact film needs access to their Drive.
+The full list with recovery steps is in [HANDOFF section 12](docs/HANDOFF.md#12-what-is-not-in-git-and-how-to-get-it).
+
+## Roadmap
+
+- [x] v0.9.2 4K master rendered, gates passed, [published on YouTube](https://youtu.be/BdevWvdxwDE)
+- [x] Cloned-voice narration with one reference per emotion
+- [x] Promo v3 and Vantage LinkedIn video built and QA-passed
+- [x] 30-clip VFX and B-roll vault generated and indexed
+- [ ] Wire the vault into `m06_render/vfx.py` and the story YAML (transitions and overlays by blend mode)
+- [ ] Index the rest of the Drive archive with the rolling batch crawler
+- [ ] Add CI (tests currently run locally before each commit)
+- [ ] Choose a license (see below)
+- [ ] Automate the manual Google Vids and Flow export steps
+
+<details>
+<summary><b>Release history</b></summary>
+
+<br/>
+
+| Version | Highlight |
+| --- | --- |
+| v0.9.2 | 4K YouTube master, 4-emotion cloned voice, promo v3 |
+| v0.9.0 | 360° lens-order fix, VideoToolbox hardware decode, IMU gyro roll, disk-safe SQLite crawler |
+| v0.8.3 | Declarative story compiler, grade-before-VFX, fail-closed 3-gate QA |
+| v0.1.0 to v0.6.0 | Earlier Wayanad and full-trip cuts; frozen storylines and QA reports in [`releases/`](releases/) |
+
+</details>
+
+## Privacy and voice data
+
+- `assets/voice_refs/vishnu_emotions/` holds recordings of the author's own voice, committed on purpose so the narration can
+  be rebuilt. A voice recording is biometric data. **Do not use these files to clone or imitate the author's voice outside
+  this project.** Details: [`assets/voice_refs/README.md`](assets/voice_refs/README.md).
+- The film and the contact sheets above show real people from the trip. They are part of the published video.
+- No API keys, tokens or credentials are stored in this repository or its history
+  (audited 2026-12-27; see [HANDOFF section 13](docs/HANDOFF.md#13-security-and-privacy-audit-2026-12-27)).
+
+## License
+
+**No license has been chosen yet.** The repository is public so you can read it, but without a `LICENSE` file the default is
+"all rights reserved": you may view and fork it on GitHub, but you do not have permission to reuse, modify or redistribute it.
+
+A license is on the roadmap. A permissive one such as MIT or Apache-2.0 would suit the code; the voice recordings should stay
+excluded from any grant. If you want to use something from here before then, open an issue.
+
+---
+
+<div align="center">
+
+**Continuing this project?** Read **[docs/HANDOFF.md](docs/HANDOFF.md)** first: environment, data locations, rebuild commands, status and next steps.
+
+</div>

@@ -1,12 +1,22 @@
 from pathlib import Path
+
+import pytest
+
 from vidx.m05_audio.music_vault import (
+    DEFAULT_VAULT_DIR,
     build_real_multi_movement_score,
     index_music_vault,
     select_track_for_mood,
     snap_to_nearest_downbeat,
 )
 
+# The music tracks are licensed third-party audio and are not in git (see docs/HANDOFF.md section 12).
+# On a fresh clone the vault holds only LICENSES.json, so the indexing test cannot run.
+_VAULT_AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".opus", ".oga", ".ogg", ".flac"}
+_VAULT_HAS_AUDIO = DEFAULT_VAULT_DIR.is_dir() and any(p.suffix.lower() in _VAULT_AUDIO_EXTS for p in DEFAULT_VAULT_DIR.iterdir())
 
+
+@pytest.mark.skipif(not _VAULT_HAS_AUDIO, reason="assets/music_vault audio is local-only (not in git); see docs/HANDOFF.md section 12")
 def test_music_vault_indexing_and_downbeat_snap() -> None:
     cat = index_music_vault()
     assert len(cat.tracks) >= 5

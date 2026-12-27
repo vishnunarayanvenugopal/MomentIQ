@@ -404,6 +404,14 @@ def test_resolve_voice_plan_env_overrides_and_profile(monkeypatch: pytest.Monkey
     assert set(T._V083_MOOD_PROFILE) == set(T._CANONICAL_MOODS)
 
 
+# The YouTube-trained and field-recorded creator references are personal voice data kept out of git (only their
+# manifests are tracked; see docs/HANDOFF.md section 12). On a fresh clone these tests skip instead of failing.
+_YOUTUBE_REFS_READY = all(T._resolve_mood_reference(m, T.REF_SET_YOUTUBE) is not None for m in T._CANONICAL_MOODS)
+_FIELD_REFS_READY = bool(T._load_field_manifest())
+_LOCAL_VOICE_REFS = "creator voice reference WAVs are local-only (not in git); see docs/HANDOFF.md section 12"
+
+
+@pytest.mark.skipif(not _YOUTUBE_REFS_READY, reason=_LOCAL_VOICE_REFS)
 def test_one_reference_per_beat_resolves_to_a_single_existing_wav() -> None:
     for mood in T._CANONICAL_MOODS:
         ref = T._resolve_mood_reference(mood, T.REF_SET_YOUTUBE)
@@ -433,7 +441,8 @@ def test_field_manifest_loader_ignores_incomplete_entries(monkeypatch: pytest.Mo
     ref = T._resolve_mood_reference("hushed_wonder_tension", T.REF_SET_FIELD)
     assert ref["ref_set"] == T.REF_SET_FIELD and ref["wav"] == tmp_path / "ok.wav"
     # a mood without a verified field ref falls back to YouTube truthfully (the sidecar will say youtube)
-    assert T._resolve_mood_reference("gritty_tired_honesty", T.REF_SET_FIELD)["ref_set"] == T.REF_SET_YOUTUBE
+    if _YOUTUBE_REFS_READY:  # the fallback target is a local-only WAV
+        assert T._resolve_mood_reference("gritty_tired_honesty", T.REF_SET_FIELD)["ref_set"] == T.REF_SET_YOUTUBE
 
 
 def test_shipped_field_manifest_only_contains_gate_passing_clips() -> None:
@@ -441,6 +450,8 @@ def test_shipped_field_manifest_only_contains_gate_passing_clips() -> None:
     if not mf.exists():
         pytest.skip("field manifest not generated")
     data = json.loads(mf.read_text())
+    if not all((T._CREATOR_FIELD_V083_DIR / ref["wav"]).exists() for ref in data["references"].values()):
+        pytest.skip(_LOCAL_VOICE_REFS)
     gates = data["gates"]
     for mood, ref in data["references"].items():
         assert mood in T._CANONICAL_MOODS
@@ -452,6 +463,7 @@ def test_shipped_field_manifest_only_contains_gate_passing_clips() -> None:
         assert ref["speaker_min_window_xvec"] >= gates["xvec_min_window_cosine"]
 
 
+@pytest.mark.skipif(not _FIELD_REFS_READY, reason=_LOCAL_VOICE_REFS)
 def test_wired_profile_only_uses_field_refs_that_exist() -> None:
     field = T._load_field_manifest()
     for mood, prof in T._V083_MOOD_PROFILE.items():

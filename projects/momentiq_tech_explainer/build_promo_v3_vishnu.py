@@ -68,8 +68,12 @@ BUCKET: dict[str, str] = {
 }
 
 OUT_MP4 = HERE / "momentiq_promo_v3_vishnu_voice_1080p.mp4"
-CONTACT = Path("/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/momentiq_promo_v3_vishnu_contact_sheet.jpg")
 VARIANT_DIR = "v3_vishnu"
+# Same rule as build_promo_v3.review_dir(): MOMENTIQ_REVIEW_DIR, else the author's review folder if present, else the repo.
+_AUTHOR_REVIEW_DIR = Path("/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a")
+_REVIEW_DIR = (Path(os.environ["MOMENTIQ_REVIEW_DIR"]).expanduser() if os.environ.get("MOMENTIQ_REVIEW_DIR")
+               else _AUTHOR_REVIEW_DIR if _AUTHOR_REVIEW_DIR.is_dir() else HERE / VARIANT_DIR)
+CONTACT = _REVIEW_DIR / "momentiq_promo_v3_vishnu_contact_sheet.jpg"
 
 # Load the base promo module by path (its name has no package, and it is not importable as `build_promo_v3`).
 _spec = importlib.util.spec_from_file_location("build_promo_v3_base", HERE / "build_promo_v3.py")

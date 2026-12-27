@@ -35,8 +35,25 @@ assets/luts/*.cube
 *.wav
 *.aiff
 
+# Personal voice adapters / model weights (about 42 MB each; personal voice data, local backup only)
+*.safetensors
+*.ckpt
+*.gguf
+
 # Secrets & Credentials
 .env
 .env.*
 *credentials*.json
 *token*.json
+client_secret*.json
+*service-account*.json
+*service_account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.netrc
+rclone.conf
+cookies*.txt

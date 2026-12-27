@@ -39,7 +39,19 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 V3 = HERE / "v3"
 OUT_MP4 = HERE / "momentiq_promo_v3_1080p.mp4"
-CONTACT = Path("/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a/momentiq_promo_v3_contact_sheet.jpg")
+# Review contact sheets go to MOMENTIQ_REVIEW_DIR if set, else the author's local review folder when it exists,
+# else next to the build outputs (so a fresh clone on another machine never writes outside the repo).
+_AUTHOR_REVIEW_DIR = Path("/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a")
+
+
+def review_dir(fallback: Path) -> Path:
+    env = os.environ.get("MOMENTIQ_REVIEW_DIR")
+    if env:
+        return Path(env).expanduser()
+    return _AUTHOR_REVIEW_DIR if _AUTHOR_REVIEW_DIR.is_dir() else fallback
+
+
+CONTACT = review_dir(V3) / "momentiq_promo_v3_contact_sheet.jpg"
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Voice configuration: ONE engine for every line

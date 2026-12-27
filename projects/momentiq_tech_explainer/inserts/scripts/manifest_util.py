@@ -9,7 +9,7 @@ import json
 import subprocess
 from pathlib import Path
 
-REPO = Path("/Users/vishnunarayanvenugopal/Desktop/VidX")
+REPO = Path(__file__).resolve().parents[4]  # <repo>/projects/momentiq_tech_explainer/inserts/scripts/manifest_util.py
 X = REPO / "projects/momentiq_tech_explainer"
 INS = X / "inserts"
 OUT = INS / "out"

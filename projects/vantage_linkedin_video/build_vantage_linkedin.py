@@ -39,7 +39,11 @@ sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
 VIDX = HERE.parent.parent
-BRAIN = Path("/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a")
+# Review contact sheets: MOMENTIQ_REVIEW_DIR if set, else the author's local review folder when it exists, else ./out
+# (so a fresh clone on another machine never writes outside the repo).
+_AUTHOR_REVIEW_DIR = Path("/Users/vishnunarayanvenugopal/.gemini/antigravity/brain/f941d749-6962-4201-92f4-a667eb5ba12a")
+BRAIN = (Path(os.environ["MOMENTIQ_REVIEW_DIR"]).expanduser() if os.environ.get("MOMENTIQ_REVIEW_DIR")
+         else _AUTHOR_REVIEW_DIR if _AUTHOR_REVIEW_DIR.is_dir() else HERE / "out")
 class PlanLoader(yaml.SafeLoader):
     """YAML 1.2 booleans only. PyYAML's default YAML 1.1 reads the plan's `off:` key as False."""
 
@@ -49,7 +53,7 @@ PlanLoader.yaml_implicit_resolvers = {
 }
 PlanLoader.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF"))
 PLAN = yaml.load((HERE / "plan.yaml").read_text(encoding="utf-8"), Loader=PlanLoader)
-VANTAGE = Path(PLAN["meta"]["vantage_repo"])
+VANTAGE = Path(os.environ.get("VANTAGE_REPO") or PLAN["meta"]["vantage_repo"]).expanduser()  # env override for other machines
 
 # Base module by path (its directory has no package).
 _spec = importlib.util.spec_from_file_location("build_promo_v3_base", VIDX / "projects" / "momentiq_tech_explainer" / "build_promo_v3.py")
