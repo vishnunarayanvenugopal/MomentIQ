@@ -39,12 +39,15 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
 import numpy as np
 
+from vidx.core.hardware_profile import HardwareProfile
 from vidx.m03_intel import shot_window_index as swi
 from vidx.m03_intel.shot_window_index import DiskFloorError, DiskGuard, PurgeRefusedError
 
@@ -338,10 +341,13 @@ def ffmpeg_yaw(yaw: float) -> float:
     return ((float(yaw) + 180.0) % 360.0) - 180.0 if float(yaw) != 180.0 else 180.0
 
 
-def _v360_flat(idx_name: str, *, yaw: float, w: int, h: int, h_fov: float) -> str:
+def _v360_flat(idx_name: str, *, yaw: float, w: int, h: int, h_fov: float, rorder: Optional[str] = None) -> str:
     yaw = ffmpeg_yaw(yaw)
+    # rorder is opt-in. The crawler's extracts and index have never set it, and reframe.py sets rorder=rpy. Whether the two
+    # levels side yaws differently is still open (decision D4, see the 1-frame check note on build_fanout4_extract_cmd).
+    rorder_part = f":rorder={rorder}" if rorder else ""
     return (f"v360{idx_name}=input=dfisheye:ih_fov={LENS_FOV}:iv_fov={LENS_FOV}:output=flat:"
-            f"h_fov={h_fov}:yaw={yaw}:w={w}:h={h}:interp=lanczos")
+            f"h_fov={h_fov}:yaw={yaw}:w={w}:h={h}:interp=lanczos{rorder_part}")
 
 
 def build_index_decode_cmd(
@@ -393,6 +399,51 @@ def build_extract_cmd(
     if has_audio:
         cmd += ["-c:a", "aac", "-b:a", "192k"]
     cmd += ["-movflags", "+faststart", str(out)]
+    return cmd
+
+
+FANOUT4_YAWS: tuple[float, ...] = (0.0, 90.0, 180.0, 270.0)
+
+
+def build_fanout4_extract_cmd(
+    src: Path, outs: Sequence[Path], *, t0: float, dur: float, yaws: Sequence[float] = FANOUT4_YAWS,
+    roll_cmd_path: Optional[Path] = None, rorder: Optional[str] = None, has_audio: bool = True,
+    hwaccel: Optional[str] = "videotoolbox", vcodec: str = "hevc_videotoolbox", bitrate_k: int = EXTRACT_BITRATE_K,
+) -> list[str]:
+    """Single-decode 4-angle fan-out: ONE input decode, one ``hstack``, ``split=N``, N ``v360`` flat views -> N files.
+
+    Same window ``[t0, t0+dur)`` for every output (no per-output ``trim``). ``roll_cmd_path`` must be a fan-out ``sendcmd``
+    file (``fanout_sendcmd(text, "v360@lvl", N)``) so each ``v360@lvl{k}`` instance is levelled. ``rorder`` defaults to
+    ``None``, which is the crawler's current geometry. The 1-frame check before unifying with reframe.py (``rorder=rpy``, D4):
+    render one frame at yaw 90 and yaw 270 through this builder and through ``reframe._extract_flat_clip``, and compare them
+    before changing the default. Always carries ``-nostdin``; call with ``stdin=DEVNULL``.
+    """
+    n = len(yaws)
+    if n != len(outs) or not 1 <= n <= 8:
+        raise ValueError(f"fan-out needs 1..8 yaws matching outs (got {n} yaws, {len(outs)} outputs)")
+    chain = "[0:v:1][0:v:0]hstack[i];[i]"
+    if roll_cmd_path is not None:
+        chain += f"sendcmd=f={_ffpath(roll_cmd_path)},"
+    chain += f"split={n}" + "".join(f"[s{k}]" for k in range(n)) + ";"
+    chain += ";".join(
+        f"[s{k}]" + _v360_flat(f"@lvl{k}" if roll_cmd_path is not None else "", yaw=yaw, w=EXTRACT_W, h=EXTRACT_H,
+                               h_fov=FLAT_H_FOV, rorder=rorder) + f"[o{k}]"
+        for k, yaw in enumerate(yaws)
+    )
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-v", "error"]
+    if hwaccel:
+        cmd += ["-hwaccel", hwaccel]
+    cmd += ["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(src), "-filter_complex", chain]
+    for k, out in enumerate(outs):
+        cmd += ["-map", f"[o{k}]"]
+        if has_audio:
+            cmd += ["-map", "0:a:0"]
+        cmd += ["-c:v", vcodec, "-b:v", f"{bitrate_k}k"]
+        if vcodec.startswith("hevc"):
+            cmd += ["-tag:v", "hvc1"]
+        if has_audio:
+            cmd += ["-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-movflags", "+faststart", str(out)]
     return cmd
 
 
@@ -754,6 +805,23 @@ class CrawlerConfig:
     policy: KeepPolicy = field(default_factory=KeepPolicy)
     watchdog_interval_s: float = 30.0
     ffmpeg_timeout_s: float = 3 * 3600.0
+    # v1.0 hardware profile. With a profile, hwaccel / extract codec ladder / ingest_workers / scratch cap come from it.
+    # With None, every value is exactly the v0.9 default and no behaviour changes.
+    profile: Optional[HardwareProfile] = None
+    ingest_workers: Optional[int] = None   # None = profile.ingest_workers, or 1 without a profile
+    max_scratch_gb: Optional[float] = None  # None = profile.max_prefetch_gb, or DiskGuard's 5 GB default
+
+
+# Per-clip scratch headroom used to decide how many clips may be processed at once: master + outputs, pessimistic.
+_PER_CLIP_HEADROOM_FACTOR = 2.0
+
+
+def _serialized(fn: Callable[..., Any], lock: threading.Lock) -> Callable[..., Any]:
+    """Wrap a callable so only one thread runs it at a time (Apple Vision thread safety is unverified)."""
+    def call(*args: Any, **kwargs: Any) -> Any:
+        with lock:
+            return fn(*args, **kwargs)
+    return call
 
 
 class RollingBatchCrawler:
@@ -771,17 +839,33 @@ class RollingBatchCrawler:
     ) -> None:
         self.cfg = config
         self.paths = CrawlerPaths(config.project_dir)
-        self.guard = guard or DiskGuard(min_free_gb=config.min_free_gb, scratch_root=config.scratch_root)
+        profile = config.profile
+        self.hwaccel: Optional[str] = profile.hwaccel if profile is not None else config.hwaccel
+        self.vcodec: str = profile.extract_vcodec if profile is not None else config.vcodec
+        self.vcodec_fallbacks: tuple[str, ...] = tuple(profile.extract_vcodec_fallbacks) if profile is not None else ()
+        requested = config.ingest_workers if config.ingest_workers is not None else (
+            profile.ingest_workers if profile is not None else 1)
+        self.ingest_workers = max(1, int(requested))
+        max_scratch = config.max_scratch_gb if config.max_scratch_gb is not None else (
+            profile.max_prefetch_gb if profile is not None and profile.max_prefetch_gb > 0 else 5.0)
+        self.guard = guard or DiskGuard(min_free_gb=config.min_free_gb, scratch_root=config.scratch_root,
+                                        max_scratch_gb=max_scratch)
         self.ledger = Ledger(self.paths.ledger_path)
         self._runner = runner or self._run_subprocess
-        self._face_fn, self._audio_fn, self._probe_fn = face_fn, audio_fn, probe_fn
+        # Thread safety for the ingest pool: one SQLite writer at a time, one Vision call at a time, results list guarded.
+        self._db_lock = threading.Lock()
+        self._vision_lock = threading.Lock()
+        self._results_lock = threading.Lock()
+        self._face_fn = _serialized(face_fn, self._vision_lock)
+        self._audio_fn, self._probe_fn = audio_fn, probe_fn
         self._roll_fn = roll_fn or self._roll_default
         self.chapter_hints = dict(chapter_hints or {})
         self.results: list[ClipResult] = []
+        self.effective_ingest_workers = 1
 
     # -- subprocess / IMU -----------------------------------------------------------------------
     def _run_subprocess(self, cmd: Sequence[str]) -> None:
-        res = subprocess.run(list(cmd), capture_output=True, text=True, env=scrubbed_env(),
+        res = subprocess.run(list(cmd), capture_output=True, text=True, env=scrubbed_env(), stdin=subprocess.DEVNULL,
                              timeout=self.cfg.ffmpeg_timeout_s)
         if res.returncode != 0:
             raise CrawlerError(f"{cmd[0]} failed ({res.returncode}): {res.stderr.strip()[-600:]}")
@@ -808,7 +892,8 @@ class RollingBatchCrawler:
     # -- one clip -------------------------------------------------------------------------------
     def process_clip(self, clip: ClipSource, *, purge_scratch: bool = False) -> ClipResult:
         res = self._process(clip, purge_scratch=purge_scratch)
-        self.results.append(res)
+        with self._results_lock:
+            self.results.append(res)
         return res
 
     def _fail(self, clip: ClipSource, md5: Optional[str], reason: str) -> ClipResult:
@@ -821,8 +906,11 @@ class RollingBatchCrawler:
             raise CrawlerError("refusing to purge a master that is not a drive_scratch download")
         if not clip.path.exists():
             return self._fail(clip, None, "missing_source")
+        clip_t0 = time.perf_counter()
         self.guard.check_floor()
+        t_md5 = time.perf_counter()
         md5 = swi.md5_file(clip.path)
+        timings: dict[str, float] = {"md5_sec": round(time.perf_counter() - t_md5, 3)}
         if clip.expected_md5 and md5.lower() != clip.expected_md5.lower():
             return self._fail(clip, md5, "md5_mismatch")
 
@@ -850,7 +938,7 @@ class RollingBatchCrawler:
 
         created: list[Path] = []
         try:
-            return self._process_inner(clip, md5, info, duration, has_audio, purge_scratch, created)
+            return self._process_inner(clip, md5, info, duration, has_audio, purge_scratch, created, timings, clip_t0)
         except DiskFloorError:
             raise
         except Exception as exc:  # noqa: BLE001 - one bad clip must not stop an overnight run
@@ -861,7 +949,7 @@ class RollingBatchCrawler:
             return self._fail(clip, md5, f"exception: {type(exc).__name__}: {exc}")
 
     def _process_inner(self, clip: ClipSource, md5: str, info: Mapping[str, Any], duration: float, has_audio: bool,
-                       purge_scratch: bool, created: list[Path]) -> ClipResult:
+                       purge_scratch: bool, created: list[Path], timings: dict[str, float], clip_t0: float) -> ClipResult:
         P = self.paths
         frames_root = P.frames_dir / clip.clip_key
         if frames_root.exists():
@@ -883,8 +971,10 @@ class RollingBatchCrawler:
             idx_cmd.write_text(fanout_sendcmd(roll_text, "v360@lvl", 4), encoding="utf-8")
 
         # 1. index decode
-        self._run(build_index_decode_cmd(clip.path, frames_root, flac, hwaccel=self.cfg.hwaccel,
+        t_stage = time.perf_counter()
+        self._run(build_index_decode_cmd(clip.path, frames_root, flac, hwaccel=self.hwaccel,
                                          roll_cmd_path=idx_cmd, has_audio=has_audio))
+        timings["index_sec"] = round(time.perf_counter() - t_stage, 3)
         n_frames = len(list(frames_root.glob("w*_y000.jpg")))
         n_windows = n_frames
         while n_windows > 1 and duration - (n_windows - 1) * WINDOW_SEC < MIN_TAIL_WINDOW_SEC:
@@ -898,11 +988,13 @@ class RollingBatchCrawler:
             "fps": round(float(info.get("fps") or 30.0), 3), "lens_px": int(info.get("width") or 0),
             "has_imu": _has_imu(clip.path), "hstack": "1-0",
         }
+        t_stage = time.perf_counter()
         windows = score_windows(
             clip, frames_root, f"frames/{clip.clip_key}", n_windows, duration, flac=flac, master_meta=master_meta,
             roll_cmd_text=roll_text, policy=self.cfg.policy, face_fn=self._face_fn, audio_fn=self._audio_fn,
             chapter_hint=clip.chapter_hint or self.chapter_hints.get(clip.clip_key),
         )
+        timings["score_sec"] = round(time.perf_counter() - t_stage, 3)
         for w in windows:
             w["extract"] = {"status": "planned" if w["signals"]["extract_yaws"] else "skipped", "path": None,
                             "yaws": list(w["signals"]["extract_yaws"])}
@@ -910,6 +1002,7 @@ class RollingBatchCrawler:
         self._persist(clip.clip_key, windows)  # index is durable before any (long) extraction
 
         # 2. greedy extraction
+        t_stage = time.perf_counter()
         segments = plan_segments(windows)
         outputs: list[Path] = []
         seg_out: dict[tuple[int, int], str] = {}
@@ -921,13 +1014,17 @@ class RollingBatchCrawler:
                 seg_meta = self._roll_fn(clip.path, seg_cmd, duration, seg.t0)
                 seg_cmd = seg_cmd if seg_meta and seg_cmd.exists() else None
             created.append(out)
-            self._run(build_extract_cmd(clip.path, out, t0=seg.t0, dur=seg.dur, yaw=seg.yaw, hwaccel=self.cfg.hwaccel,
-                                        roll_cmd_path=seg_cmd, has_audio=has_audio, bitrate_k=self.cfg.bitrate_k,
-                                        vcodec=self.cfg.vcodec))
+            self._run_extract(
+                lambda hw, vc, seg=seg, out=out, seg_cmd=seg_cmd: build_extract_cmd(
+                    clip.path, out, t0=seg.t0, dur=seg.dur, yaw=seg.yaw, hwaccel=hw, roll_cmd_path=seg_cmd,
+                    has_audio=has_audio, bitrate_k=self.cfg.bitrate_k, vcodec=vc),
+                out,
+            )
             self._verify_output(out, seg.dur)
             outputs.append(out)
             for i in range(seg.first_idx, seg.last_idx + 1):
                 seg_out[(i, seg.yaw)] = str(out.relative_to(P.project_dir))
+        timings["extract_sec"] = round(time.perf_counter() - t_stage, 3)
         for w in windows:
             idx = swi.parse_window_id(w["window_id"])[2]
             yaws = w["extract"]["yaws"]
@@ -943,12 +1040,17 @@ class RollingBatchCrawler:
         self._enqueue_gpu(clip.clip_key, windows, flac)
         verified_outputs = [*outputs, *([flac] if flac is not None and flac.exists() else [])]
         kept = sum(1 for w in windows if w["extract"]["status"] == "kept")
+        # Per-stage timers (v1.0): download vs compute can be separated per clip. total_sec is ingest only; the purge
+        # time is on the scratch_purged row (purge_sec), which is written after this row.
+        timings["total_sec"] = round(time.perf_counter() - clip_t0, 3)
         self.ledger.append({
             "event": "clip_verified", "clip_key": clip.clip_key, "md5": md5, "pipeline_version": PIPELINE_VERSION,
             "mode": "local_dcim_mode1" if clip.where == "local_dcim" else "remote_drive_batch",
             "source": str(clip.path), "duration_s": round(duration, 3), "windows": len(windows), "kept_windows": kept,
             "outputs": [str(o.relative_to(P.project_dir)) for o in outputs],
             "verified_outputs": [str(o) for o in verified_outputs], "roll_source": (roll_meta or {}).get("source", "none"),
+            "md5_sec": timings.get("md5_sec"), "index_sec": timings.get("index_sec"), "score_sec": timings.get("score_sec"),
+            "extract_sec": timings.get("extract_sec"), "total_sec": timings["total_sec"],
         })
         res = ClipResult(clip.clip_key, "verified", md5, len(windows), kept, [str(o.relative_to(P.project_dir)) for o in outputs])
         if purge_scratch:
@@ -956,9 +1058,32 @@ class RollingBatchCrawler:
         return res
 
     # -- helpers --------------------------------------------------------------------------------
+    def _run_extract(self, build: Callable[[Optional[str], str], list[str]], out: Path) -> None:
+        """Run one extract. With a hardware profile, a non-zero exit retries down its codec ladder, then software.
+
+        Without a profile there is exactly one attempt with the configured hwaccel and vcodec, as in v0.9.
+        """
+        attempts: list[tuple[Optional[str], str]] = [(self.hwaccel, self.vcodec)]
+        if self.cfg.profile is not None:
+            attempts += [(self.hwaccel, c) for c in self.vcodec_fallbacks]
+            attempts.append((None, "libx264"))
+        attempts = list(dict.fromkeys(attempts))  # de-duplicate, keep order
+        for i, (hw, vc) in enumerate(attempts):
+            try:
+                self._run(build(hw, vc))
+                return
+            except CrawlerError as exc:
+                if i == len(attempts) - 1:
+                    raise
+                log.warning("extract %s failed with hwaccel=%s vcodec=%s (%s); trying the next profile codec",
+                            out.name, hw, vc, str(exc)[:160])
+                with contextlib.suppress(OSError):
+                    out.unlink()
+
     def _persist(self, clip_key: str, windows: list[dict[str, Any]]) -> None:
         swi.write_clip_jsonl(self.paths.jsonl_dir, clip_key, windows)
-        swi.upsert_windows(self.paths.db_path, windows, replace_clips=True)
+        with self._db_lock:
+            swi.upsert_windows(self.paths.db_path, windows, replace_clips=True)
 
     def _verify_output(self, out: Path, expected_dur: float) -> None:
         if not out.exists():
@@ -972,18 +1097,20 @@ class RollingBatchCrawler:
 
     def _enqueue_gpu(self, clip_key: str, windows: Sequence[Mapping[str, Any]], flac: Optional[Path]) -> None:
         db = self.paths.db_path
-        for w in windows:
-            yaws, prio = vlm_yaws_for_window(w, self.cfg.policy)
-            for d in w["directions"]:
-                if d["yaw"] in yaws and d["frame"]:
-                    swi.enqueue_gpu_task(db, clip_key=clip_key, kind="vlm_frame", path=d["frame"], window_id=w["window_id"],
-                                         yaw=d["yaw"], priority=prio)
-        if flac is not None and flac.exists():
-            swi.enqueue_gpu_task(db, clip_key=clip_key, kind="whisper_flac", path=str(flac.relative_to(self.paths.intel_dir)),
-                                 priority=1)
+        with self._db_lock:
+            for w in windows:
+                yaws, prio = vlm_yaws_for_window(w, self.cfg.policy)
+                for d in w["directions"]:
+                    if d["yaw"] in yaws and d["frame"]:
+                        swi.enqueue_gpu_task(db, clip_key=clip_key, kind="vlm_frame", path=d["frame"], window_id=w["window_id"],
+                                             yaw=d["yaw"], priority=prio)
+            if flac is not None and flac.exists():
+                swi.enqueue_gpu_task(db, clip_key=clip_key, kind="whisper_flac",
+                                     path=str(flac.relative_to(self.paths.intel_dir)), priority=1)
 
     def _purge(self, clip: ClipSource, md5: str, outputs: Sequence[Path], *, require_outputs: bool) -> bool:
         """Purge ONLY the scratch master (never DCIM / Drive) after the ledger row is durable."""
+        t_purge = time.perf_counter()
         try:
             self.guard.safe_purge(clip.path, expected_md5=md5, verified_outputs=outputs, require_outputs=require_outputs)
         except PurgeRefusedError as exc:
@@ -991,14 +1118,47 @@ class RollingBatchCrawler:
             self.ledger.append({"event": "purge_refused", "clip_key": clip.clip_key, "md5": md5, "detail": str(exc)[:300],
                                 "pipeline_version": PIPELINE_VERSION})
             return False
-        self.ledger.append({"event": "scratch_purged", "clip_key": clip.clip_key, "md5": md5, "pipeline_version": PIPELINE_VERSION})
+        self.ledger.append({"event": "scratch_purged", "clip_key": clip.clip_key, "md5": md5, "pipeline_version": PIPELINE_VERSION,
+                            "purge_sec": round(time.perf_counter() - t_purge, 3)})
         return True
 
     # -- batch drivers --------------------------------------------------------------------------
+    def _effective_workers(self, clips: Sequence[ClipSource]) -> int:
+        """Clips processed at once. Falls back to 1 unless the free space above the floor covers every concurrent clip.
+
+        Each concurrent clip is assumed to need ``_PER_CLIP_HEADROOM_FACTOR`` x its master size (master plus outputs).
+        """
+        requested = self.ingest_workers
+        if requested <= 1 or len(clips) <= 1:
+            return 1
+        largest = max((c.size_gb for c in clips), default=0.0)
+        if largest <= 0.0:
+            return 1
+        headroom = self.guard.free_gb() - self.guard.min_free_gb
+        fit = int(max(0.0, headroom) // (_PER_CLIP_HEADROOM_FACTOR * largest))
+        workers = max(1, min(requested, fit))
+        if workers < requested:
+            log.warning("ingest_workers clamped %d -> %d: %.1f GB above the floor cannot hold %d concurrent %.1f GB masters",
+                        requested, workers, headroom, requested, largest)
+        return workers
+
     def _batch(self, clips: Sequence[ClipSource], *, purge_scratch: bool) -> list[ClipResult]:
         self.guard.start_watchdog(self.cfg.watchdog_interval_s)
         try:
-            return [self.process_clip(c, purge_scratch=purge_scratch) for c in clips]
+            workers = self._effective_workers(clips)
+            self.effective_ingest_workers = workers
+            if workers <= 1:
+                return [self.process_clip(c, purge_scratch=purge_scratch) for c in clips]
+            log.info("ingest pool: %d workers for %d clips", workers, len(clips))
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="vidx-ingest") as pool:
+                futures = [pool.submit(self.process_clip, c, purge_scratch=purge_scratch) for c in clips]
+                try:
+                    # Results come back in input order. A DiskFloorError cancels the queued clips; running ones finish.
+                    return [f.result() for f in futures]
+                except BaseException:
+                    for f in futures:
+                        f.cancel()
+                    raise
         finally:
             self.guard.stop_watchdog()
 
@@ -1047,15 +1207,21 @@ def crawl(
     expected_md5: Optional[Mapping[str, str]] = None,
     limit: Optional[int] = None,
     min_free_gb: float = 10.0,
+    profile: Optional[HardwareProfile] = None,
+    ingest_workers: Optional[int] = None,
     **crawler_kwargs: Any,
 ) -> list[ClipResult]:
-    """Run one crawl batch. ``expected_md5`` maps master file name -> Drive ``md5Checksum`` (remote mode)."""
+    """Run one crawl batch. ``expected_md5`` maps master file name -> Drive ``md5Checksum`` (remote mode).
+
+    ``profile`` (from ``vidx.core.hardware_profile``) sets hwaccel, the codec ladder and the scratch cap; ``ingest_workers``
+    overrides the profile's worker count. Both default to the v0.9 behaviour.
+    """
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     with zero_cost_env():
         assert_zero_cost()
         cfg = CrawlerConfig(project_dir=Path(project_dir), scratch_root=Path(scratch_root) if scratch_root else None,
-                            min_free_gb=min_free_gb)
+                            min_free_gb=min_free_gb, profile=profile, ingest_workers=ingest_workers)
         hints = chapter_hints_from_plan(load_audit_plan(plan_json)) if plan_json else {}
         crawler = RollingBatchCrawler(cfg, chapter_hints=hints, **crawler_kwargs)
         if mode == "local_dcim_mode1":
@@ -1081,13 +1247,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--md5", action="append", default=[], help="remote mode: NAME=MD5 from Drive (repeatable)")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--min-free-gb", type=float, default=10.0)
+    ap.add_argument("--hw-profile", action="store_true",
+                    help="v1.0: detect this machine's hardware profile and use its codecs, workers and scratch cap")
+    ap.add_argument("--ingest-workers", type=int, default=None, help="clips in flight (default: profile, else 1)")
+    ap.add_argument("--print-hw-profile", action="store_true", help="print the detected profile JSON and exit")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    profile: Optional[HardwareProfile] = None
+    if args.hw_profile or args.print_hw_profile:
+        from vidx.core.hardware_profile import HardwareProfileError, build_profile
+
+        try:
+            probe, profile = build_profile(cli={"scratch_root": args.scratch_root, "ingest_workers": args.ingest_workers})
+        except HardwareProfileError as exc:
+            print(f"hardware profile error: {exc}", file=sys.stderr)
+            return 2
+        if args.print_hw_profile:
+            print(json.dumps({"probe": probe.to_dict(), "profile": profile.to_dict()}, sort_keys=True, indent=2))
+            return 0
     md5s = dict(kv.split("=", 1) for kv in args.md5)
     try:
         results = crawl(args.mode, args.project_dir, scratch_root=args.scratch_root, dcim_dir=args.dcim_dir,
                         plan_json=args.plan_json, scratch_files=args.scratch_file, expected_md5=md5s, limit=args.limit,
-                        min_free_gb=args.min_free_gb)
+                        min_free_gb=args.min_free_gb, profile=profile, ingest_workers=args.ingest_workers)
     except DiskFloorError as exc:
         print(f"ABORT disk floor: {exc}", file=sys.stderr)
         return 3

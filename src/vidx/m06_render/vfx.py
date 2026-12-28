@@ -15,13 +15,17 @@ Supported Declarative `TimelineClip.visual_effect` VFX Modes:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
 import re
 import subprocess
 import tempfile
+import threading
+import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import cv2
 import numpy as np
@@ -948,6 +952,41 @@ def render_subject_pop_freeze_cutout_clip(
         return _mux_audio_from_trimmed(silent_mp4, trimmed_mp4, out_video)
 
 
+_VFX_LOCKS: dict[str, threading.Lock] = {}
+_VFX_LOCKS_GUARD = threading.Lock()
+
+
+def _vfx_cache_lock(path: Path) -> threading.Lock:
+    """One lock per cache file, so two threads never render the same VFX digest at once."""
+    key = str(path)
+    with _VFX_LOCKS_GUARD:
+        lock = _VFX_LOCKS.get(key)
+        if lock is None:
+            lock = _VFX_LOCKS[key] = threading.Lock()
+        return lock
+
+
+def _render_vfx_atomically(final_mp4: Path, render: Callable[[Path], Optional[Path]]) -> Optional[Path]:
+    """Render into a hidden temp file in the same directory, then `os.replace` it onto `final_mp4` (atomic on POSIX/NTFS)."""
+    tmp = final_mp4.with_name(f".{final_mp4.stem}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp.mp4")
+    try:
+        rendered = render(tmp)
+    except BaseException:
+        _unlink_quiet(tmp)
+        raise
+    if rendered is None or not Path(rendered).exists():
+        _unlink_quiet(tmp)
+        return None
+    os.replace(Path(rendered), final_mp4)
+    _unlink_quiet(tmp)
+    return final_mp4
+
+
+def _unlink_quiet(path: Path) -> None:
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
 def ensure_rendered_vfx_clip(
     source_path: str,
     in_sec: float,
@@ -989,10 +1028,32 @@ def ensure_rendered_vfx_clip(
     sig_payload = json.dumps(sig_dict, sort_keys=True)
     digest = hashlib.sha1(sig_payload.encode("utf-8")).hexdigest()[:12]
     cache_dir.mkdir(parents=True, exist_ok=True)
-    out_mp4 = cache_dir / f"vfx_{visual_effect}_{width}x{height}_{digest}.mp4"
-    if out_mp4.exists() and out_mp4.stat().st_size > 10_000:
-        return out_mp4
+    final_mp4 = cache_dir / f"vfx_{visual_effect}_{width}x{height}_{digest}.mp4"
+    # v1.0: concurrent chunk workers may ask for the same digest. The per-key lock makes the second caller wait and then
+    # hit the cache; the temp-file + os.replace write means no reader ever sees a partly written clip.
+    with _vfx_cache_lock(final_mp4):
+        if final_mp4.exists() and final_mp4.stat().st_size > 10_000:
+            return final_mp4
+        return _render_vfx_atomically(
+            final_mp4,
+            lambda tmp: _dispatch_vfx_render(visual_effect, src, tmp, in_sec, dur, vfx_params, width, height, fps,
+                                             color_grade_filter),
+        )
 
+
+def _dispatch_vfx_render(
+    visual_effect: str,
+    src: Path,
+    out_mp4: Path,
+    in_sec: float,
+    dur: float,
+    vfx_params: dict[str, Any],
+    width: int,
+    height: int,
+    fps: float,
+    color_grade_filter: str,
+) -> Optional[Path]:
+    """Render one declarative VFX mode into `out_mp4` (always called with a temp path by `ensure_rendered_vfx_clip`)."""
     if visual_effect == "depth_title_behind_subject":
         return render_depth_title_behind_subject_clip(
             src,

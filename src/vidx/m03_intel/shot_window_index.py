@@ -905,6 +905,14 @@ def default_protected_roots() -> list[Path]:
     ]
 
 
+def _nearest_existing(path: Path) -> Path:
+    """Closest existing ancestor (``shutil.disk_usage`` needs a path that exists; the scratch dir is created lazily)."""
+    p = Path(path).expanduser()
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    return p
+
+
 def _is_under(path: Path, root: Path) -> bool:
     try:
         path.relative_to(root)
@@ -916,8 +924,10 @@ def _is_under(path: Path, root: Path) -> bool:
 class DiskGuard:
     """SSD safety layer: free-space floor, admission control, watchdog, and a scratch-only purge.
 
-    ``usage_fn`` / ``probe_fn`` are injectable for tests. ``usage_fn(path) -> (total, used, free)`` bytes; the default
-    reads ``shutil.disk_usage('/System/Volumes/Data')`` (falling back to ``/``) on every call.
+    ``usage_fn`` / ``probe_fn`` are injectable for tests. ``usage_fn(path) -> (total, used, free)`` bytes.
+
+    Which volume is measured (v1.0): ``volume_path`` if given, else the volume that holds ``scratch_root`` (so an external
+    scratch SSD is what gets checked), else the legacy ``/System/Volumes/Data`` (falling back to ``/``).
     """
 
     def __init__(
@@ -930,11 +940,13 @@ class DiskGuard:
         usage_fn: Optional[Callable[[str], Any]] = None,
         probe_fn: Optional[Callable[[Path], bool]] = None,
         protected_roots: Optional[Sequence[Path | str]] = None,
+        volume_path: Path | str | None = None,
     ) -> None:
         self.min_free_gb = float(min_free_gb)
         self.max_scratch_gb = float(max_scratch_gb)
         self.oversize_min_free_gb = float(oversize_min_free_gb)
         self._usage_fn = usage_fn
+        self.volume_path: Optional[Path] = Path(volume_path).expanduser() if volume_path is not None else None
         self._probe_fn = probe_fn or _default_probe
         roots = default_protected_roots() if protected_roots is None else [Path(p) for p in protected_roots]
         self.protected_roots = [self._resolve(p) for p in roots]
@@ -963,10 +975,18 @@ class DiskGuard:
                 raise ValueError(f"scratch_root {resolved} overlaps protected path {prot}")
         return resolved
 
+    def usage_target(self) -> str:
+        """The path whose volume is measured: explicit ``volume_path``, else the scratch volume, else the data volume."""
+        if self.volume_path is not None:
+            return str(self.volume_path)
+        if self.scratch_root is not None:
+            return str(_nearest_existing(self.scratch_root))
+        return DATA_VOLUME
+
     def _usage(self) -> Any:
         fn = self._usage_fn or shutil.disk_usage
         try:
-            return fn(DATA_VOLUME)
+            return fn(self.usage_target())
         except (FileNotFoundError, OSError):
             return fn("/")
 

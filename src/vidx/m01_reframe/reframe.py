@@ -195,7 +195,8 @@ def _run_ffmpeg_hwaccel_fallback(
     attempts = [VIDEOTOOLBOX_HWACCEL_ARGS, []] if use_hwaccel else [[]]
     res = None
     for hw_args in attempts:
-        res = subprocess.run(build_cmd(list(hw_args)), capture_output=True, text=True)
+        # -nostdin + stdin=DEVNULL: an ffmpeg that reads the terminal stops with SIGTTIN (macOS STAT=T freeze).
+        res = subprocess.run(build_cmd(list(hw_args)), capture_output=True, text=True, stdin=subprocess.DEVNULL)
         if res.returncode == 0:
             return res
     assert res is not None
@@ -235,7 +236,7 @@ def probe_compass_window(
             tail_args += ["-map", f"[v{i}]", "-frames:v", "1", "-q:v", "4", str(out_p)]
 
         res = _run_ffmpeg_hwaccel_fallback(
-            lambda hw: ["ffmpeg", "-y", *hw, "-ss", f"{time_sec:.3f}", "-i", str(video_path), *tail_args]
+            lambda hw: ["ffmpeg", "-nostdin", "-y", *hw, "-ss", f"{time_sec:.3f}", "-i", str(video_path), *tail_args]
         )
         if res.returncode != 0:
             raise RuntimeError(f"FFmpeg compass probe failed at t={time_sec}s: {res.stderr[-400:]}")
@@ -387,6 +388,7 @@ def _probe_video_stream_count(media_path: Path) -> int:
         ["ffprobe", "-v", "quiet", "-select_streams", "v", "-show_entries", "stream=index", "-of", "csv=p=0", str(media_path)],
         capture_output=True,
         text=True,
+        stdin=subprocess.DEVNULL,
     )
     return len([ln for ln in res.stdout.splitlines() if ln.strip()])
 
@@ -425,7 +427,7 @@ def estimate_horizon_roll_series(
         )
         res = _run_ffmpeg_hwaccel_fallback(
             lambda hw: [
-                "ffmpeg", "-y", *hw, "-ss", f"{start_sec:.3f}", "-t", f"{duration_sec:.3f}", "-i", str(source_path),
+                "ffmpeg", "-nostdin", "-y", *hw, "-ss", f"{start_sec:.3f}", "-t", f"{duration_sec:.3f}", "-i", str(source_path),
                 "-filter_complex", fg, "-map", "[o]", "-q:v", "4", str(pattern),
             ]
         )
@@ -549,7 +551,7 @@ def _extract_flat_clip(
         ):
             res = _run_ffmpeg_hwaccel_fallback(
                 lambda hw, vc=vcodec_args: [
-                    "ffmpeg", "-y", *hw,
+                    "ffmpeg", "-nostdin", "-y", *hw,
                     "-ss", f"{start_sec:.3f}",
                     "-t", f"{duration:.3f}",
                     "-i", str(input_path),
@@ -628,7 +630,7 @@ def extract_4dir_index_frames_and_flac(
         out_flac_path.unlink()
 
     res = _run_ffmpeg_hwaccel_fallback(
-        lambda hw: ["ffmpeg", "-y", *hw, *time_args, "-i", str(source_path), "-filter_complex", ";".join(parts), *out_args]
+        lambda hw: ["ffmpeg", "-nostdin", "-y", *hw, *time_args, "-i", str(source_path), "-filter_complex", ";".join(parts), *out_args]
     )
     if res.returncode != 0:
         raise RuntimeError(f"4-direction index pass failed for {source_path.name}: {res.stderr[-400:]}")
@@ -671,7 +673,7 @@ def _grab_flat_gray(
         out = Path(tmpdir) / "f.png"
         fg = f"{pre_filter}v360={v360_in}:output=flat:h_fov=82:yaw={yaw}:pitch=0:w={size[0]}:h={size[1]}[o]"
         res = _run_ffmpeg_hwaccel_fallback(
-            lambda hw: ["ffmpeg", "-y", *hw, "-ss", f"{time_sec:.3f}", "-i", str(media_path), "-filter_complex", fg,
+            lambda hw: ["ffmpeg", "-nostdin", "-y", *hw, "-ss", f"{time_sec:.3f}", "-i", str(media_path), "-filter_complex", fg,
                         "-map", "[o]", "-frames:v", "1", str(out)]
         )
         if res.returncode != 0:

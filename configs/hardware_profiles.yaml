@@ -1,0 +1,104 @@
+# MomentIQ v1.0 hardware profiles. Read by src/vidx/core/hardware_profile.py.
+#
+# Override order (lowest to highest): built-in defaults in code < this file's tiers.<tier> < machines[*].set
+# < overrides < env VIDX_HW_<KNOB> (and VIDX_HW_TIER / MOMENTIQ_PROFILE) < CLI flags.
+# A missing file is not an error: the built-in table (identical to this file) is used.
+# Unknown keys, unknown tiers and out-of-range values raise HardwareProfileError naming the key.
+
+schema: vidx.hardware_profiles/v1
+
+selection:                      # first matching tier wins, top-down; RAM thresholds sit below the nominal sizes
+  workstation_max: {min_ram_gb: 56, min_perf_cores: 10, require_hw_hevc: true, require_strong_media: true}
+  pro_m4:          {min_ram_gb: 22, min_perf_cores: 8,  require_hw_hevc: true}
+  balanced:        {min_ram_gb: 20, min_perf_cores: 4,  require_hw_any: true}
+  eco:             {}
+  demote_on_battery: true
+
+safety:                         # runtime clamps (clamp_to_runtime) and the worker formula
+  clamp: true                   # false = trust the numbers below even if disk/RAM say otherwise
+  os_reserve_gb: 6
+  gpu_reserve_gb: 6
+  worker_ram_gb: 4
+  output_reserve_gb: 3
+
+codecs:                         # ordered candidates; the first one that passes the smoke test wins
+  darwin:
+    hwaccel: [videotoolbox, none]
+    extract: [hevc_videotoolbox, h264_videotoolbox, libx264]
+    render:  [h264_videotoolbox, libx264]
+  linux:
+    hwaccel: [cuda, vaapi, qsv, none]
+    extract: [hevc_nvenc, hevc_vaapi, hevc_qsv, h264_nvenc, h264_vaapi, libx264]
+    render:  [h264_nvenc, h264_vaapi, h264_qsv, libx264]
+  windows:
+    hwaccel: [cuda, d3d11va, qsv, none]
+    extract: [hevc_nvenc, hevc_amf, hevc_qsv, h264_nvenc, h264_amf, libx264]
+    render:  [h264_nvenc, h264_amf, h264_qsv, libx264]
+  encoder_args:                 # appended after -c:v <name>; {bitrate_k} is substituted
+    hevc_videotoolbox: ["-b:v", "{bitrate_k}k", "-tag:v", "hvc1"]
+    h264_videotoolbox: ["-b:v", "{bitrate_k}k", "-pix_fmt", "yuv420p"]
+    hevc_nvenc:        ["-preset", "p5", "-b:v", "{bitrate_k}k", "-tag:v", "hvc1"]
+    h264_nvenc:        ["-preset", "p5", "-b:v", "{bitrate_k}k", "-pix_fmt", "yuv420p"]
+    hevc_vaapi:        ["-b:v", "{bitrate_k}k"]
+    libx264:           ["-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"]
+
+tiers:                          # keys omitted in a tier inherit from eco
+  eco:
+    ingest_workers_max: 1
+    ffmpeg_threads: auto        # auto = max(2, perf_cores // ingest_workers)
+    score_threads: 2
+    prefetch_depth: 1
+    max_prefetch_gb: 6
+    min_free_disk_gb: 10
+    download_parallel_files: 1
+    download_streams: 2
+    fanout_max_outputs: 2
+    bridge_gap_windows: 2
+    index_decode: auto          # auto | keyframes | full
+    vlm_batch_size: 1
+    gpu_overlap: false
+    render_chunks: 1
+    ingest_mode: proxy_first    # proxy_first | full_masters (advisory until the proxy-first WP lands)
+  balanced:
+    ingest_workers_max: 1
+    score_threads: 4
+    prefetch_depth: 1
+    max_prefetch_gb: 8
+    download_streams: 4
+    fanout_max_outputs: 4
+    bridge_gap_windows: 1
+    vlm_batch_size: 2
+    render_chunks: 2
+  pro_m4:
+    ingest_workers_max: 3       # M4 Pro resolves to 2 via the worker formula and the machines pin below
+    score_threads: 4
+    prefetch_depth: 2
+    max_prefetch_gb: 16
+    download_parallel_files: 2
+    download_streams: 4
+    fanout_max_outputs: 6
+    bridge_gap_windows: 1
+    vlm_batch_size: 4
+    gpu_overlap: true
+    render_chunks: 2
+  workstation_max:
+    ingest_workers_max: 6       # Max-class resolves to 4; Ultra to 6
+    score_threads: 8
+    prefetch_depth: 4
+    max_prefetch_gb: 48
+    min_free_disk_gb: 20
+    download_parallel_files: 4
+    download_streams: 8
+    fanout_max_outputs: 8
+    bridge_gap_windows: 0
+    vlm_batch_size: 8
+    gpu_overlap: true
+    render_chunks: 4
+
+machines:                       # optional pins; first match wins (fnmatch on cpu_brand and/or os)
+  - match: {cpu_brand: "Apple M4 Pro*"}
+    tier: pro_m4                # force the tier
+    set: {ingest_workers: 2}    # exact knob values (bypasses the worker formula)
+    probe: {encode_engines: 1, decode_engines: 1}   # correct a table-derived probe value
+
+overrides: {}                   # global knob overrides, e.g. {scratch_root: /Volumes/T7/vidx_scratch, max_prefetch_gb: 60}

@@ -307,6 +307,47 @@ beats:
 
 </details>
 
+## v1.0 Auto-Scaling Generic Pipeline
+
+The ingest and render stages now size themselves to the machine they run on, instead of assuming one Mac.
+
+**What runs end to end today**
+
+1. **Probe.** `python -m vidx.core.hardware_profile` reads CPU, RAM, GPU, free space and power state with the standard library only, then smoke-tests each FFmpeg encoder and hardware decoder (it does not trust `ffmpeg -encoders`). A probe that fails is recorded and the machine falls back to the `eco` tier. It never crashes.
+2. **Tier.** The probe picks one of four tiers (`eco`, `balanced`, `pro_m4`, `workstation_max`) and resolves the knobs: hardware decode, the codec ladder, ingest workers, scratch cap, and render chunks. Thresholds and encoder lists live in [`configs/hardware_profiles.yaml`](configs/hardware_profiles.yaml).
+3. **Ingest.** `RollingBatchCrawler` takes the profile through `--hw-profile`. When an extract fails, it retries down the profile's codec ladder and finally uses software. With `--ingest-workers N > 1` it runs N clips at once, but only when the free space above the floor covers them. Every `clip_verified` row now carries `md5_sec`, `index_sec`, `score_sec`, `extract_sec` and `total_sec`, and each `scratch_purged` row carries `purge_sec`, so download time can be separated from compute later.
+4. **Reframe.** Every FFmpeg call in `reframe.py` carries `-nostdin` and gets `stdin=DEVNULL`. This stops the macOS `STAT=T` freeze when ffmpeg tries to read the terminal.
+5. **Render.** Long-form chunks can encode in parallel (`render_workers`, default 1). Each chunk writes captions to its own directory, so a cue that straddles a chunk boundary cannot collide. VFX cache files are written to a temp file and then moved into place, so no worker reads a half-written clip.
+6. **Scratch safety.** `DiskGuard` measures the volume that holds `scratch_root`, so an external scratch SSD is checked, not the internal disk.
+
+**How it scales**
+
+| Machine | Tier | Ingest workers |
+| --- | --- | --- |
+| 8–16 GB laptop (Apple Silicon or CPU-only) | `eco` | 1 |
+| 24 GB MacBook Air M3/M4 (4 performance cores) | `balanced` | 1 |
+| 24 GB M4 Pro, 12-core (8P + 4E): **this Mac** | `pro_m4` | 2 (pinned in YAML) |
+| 36 GB M4 Max | `pro_m4` | 3 |
+| 64 GB M4 Max, or Linux with 64 GB and a 24 GB NVENC GPU | `workstation_max` | 4 |
+| 128 GB Ultra | `workstation_max` | 6 (capped) |
+
+On this M4 Pro the probe resolves to `pro_m4` with VideoToolbox HEVC. The scratch cap is clamped to about 11 GB, because 24 GB free minus the 10 GB floor and a 3 GB output reserve leaves 11 GB. That is enough for two 5 GB masters with no look-ahead. An external scratch SSD lifts the clamp.
+
+**Overrides** (lowest to highest): built-in defaults < YAML tier < YAML `machines` pin < YAML `overrides` < `VIDX_HW_<KNOB>` env (plus `VIDX_HW_TIER` or `MOMENTIQ_PROFILE`) < CLI flags. `VIDX_RENDER_WORKERS` sets the render worker count. `VIDX_HW_NO_CLAMP=1` turns off the runtime clamps. Run `python -m vidx.core.hardware_profile --text` to see every knob and which layer set it.
+
+**Timing estimate for the 200 GB archive on the M4 Pro** (projections, not measurements)
+
+Baseline today: 4.93 min per GB, serial, so about 16.4 h. The estimates below assume ≈30 MB/s sustained download. That is an assumption, not a measurement; the download probe decides it.
+
+| Mode | Estimate at ≈30 MB/s | What must exist first |
+| --- | --- | --- |
+| Full 200 GB raw | ≈ 2.1 h (about 8× faster) | Parallel ingest on this build. Download and compute overlap. |
+| Proxy-first hero | ≈ 0.5 h (about 30× faster) | Proxy-first index and hero-pull (not built in this change). Proxy LRVs for the remote masters. Only 1 of 104 remote masters has an LRV on Drive today. |
+
+At today's measured ≈4.2 MB/s, full raw is network-bound at ≈13.5 h on every tier, so hardware alone does not change the result. The 30 MB/s rows only hold if the network gets there. Two things are still open: the Drive re-authentication and rclone client ID (blocking any remote measurement), and the 1-frame `rorder` check for side yaws (decision D4 in the [plan](docs/handoff/fable_v10_autoscaling_ingest_plan.md)).
+
+Full plan: [`docs/handoff/fable_v10_autoscaling_ingest_plan.md`](docs/handoff/fable_v10_autoscaling_ingest_plan.md).
+
 ## Project map
 
 ```text

@@ -13,12 +13,14 @@ import subprocess
 import tempfile
 import textwrap
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
 from vidx.core.cost_ledger import log_cost
+from vidx.core.hardware_profile import HardwareProfile
 from vidx.core.schemas import CaptionCue, EditPlan, RenderOutput
 from vidx.m06_render.color import NIGHT_PRESETS, build_clip_color_grade_filter, probe_clip_color_metrics
 from vidx.m06_render.vfx import DECLARATIVE_VFX_MODES, ensure_rendered_vfx_clip
@@ -526,13 +528,39 @@ def _render_video_slice(
     return used_cmd
 
 
+def resolve_render_workers(render_workers: Optional[int] = None, profile: Optional[HardwareProfile] = None) -> int:
+    """Chunks encoded at once. Precedence: explicit argument > VIDX_RENDER_WORKERS > profile.render_chunks > 1.
+
+    Defaults to 1 (sequential, the v0.9 behaviour) unless a caller passes a hardware profile or sets the env var.
+    """
+    if render_workers is not None:
+        return max(1, int(render_workers))
+    raw = os.environ.get("VIDX_RENDER_WORKERS", "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError as exc:
+            raise ValueError(f"VIDX_RENDER_WORKERS must be an integer, got {raw!r}") from exc
+    if profile is not None:
+        return max(1, int(profile.render_chunks))
+    return 1
+
+
 def run_render_pipeline(
     plan: EditPlan,
     project_dir: Path,
     master_audio_path: Optional[Path] = None,
+    *,
+    profile: Optional[HardwareProfile] = None,
+    render_workers: Optional[int] = None,
 ) -> RenderOutput:
-    """Compile EditPlan into a rendered MP4 (scaling cleanly from 5-clip reels to 160-clip 24m documentaries) + .otio."""
+    """Compile EditPlan into a rendered MP4 (scaling cleanly from 5-clip reels to 160-clip 24m documentaries) + .otio.
+
+    v1.0: long-form chunks encode on `resolve_render_workers(...)` threads. Chunk boundaries, filtergraphs and the concat
+    order are identical for any worker count; only the wall time changes.
+    """
     t0 = time.perf_counter()
+    workers = resolve_render_workers(render_workers, profile)
     render_dir = project_dir / "06_render"
     cap_dir = render_dir / f"{plan.plan_id}_captions"
     render_dir.mkdir(parents=True, exist_ok=True)
@@ -581,50 +609,81 @@ def run_render_pipeline(
         # One global pre-probe so cross-cut white-balance targets see neighbours across chunk boundaries too.
         all_metrics, all_targets = _preprobe_grade_context(plan.clips)
 
+        # Prepare (serial): the timeline and caption windows are computed exactly as in v0.9, so output frames are unchanged.
+        specs: list[dict[str, Any]] = []
+        t_cursor = 0.0
+        for ch_i, (s_i, e_i) in enumerate(chunk_ranges):
+            sub_clips = plan.clips[s_i:e_i]
+            ch_dur = _slice_total_frames(sub_clips, fps) / fps  # frame-grid exact
+
+            t_ch_start = t_cursor
+            t_ch_end = t_cursor + ch_dur
+            t_cursor = t_ch_end
+
+            ch_cues: list[tuple[CaptionCue, float, float]] = []
+            for cue in plan.captions:
+                if cue.end_sec > t_ch_start + 0.01 and cue.start_sec < t_ch_end - 0.01:
+                    ch_cues.append(
+                        (
+                            cue,
+                            round(max(0.0, cue.start_sec - t_ch_start), 3),
+                            round(min(ch_dur, cue.end_sec - t_ch_start), 3),
+                        )
+                    )
+            specs.append({
+                "idx": ch_i, "s": s_i, "e": e_i, "clips": sub_clips, "cues": ch_cues,
+                "t0": t_ch_start, "t1": t_ch_end,
+                # Chunk-safe caption naming: a cue that straddles a boundary is rendered by two chunks, so each chunk gets
+                # its own PNG directory and the two renders can never write the same file.
+                "cap_dir": cap_dir / f"ch{ch_i:03d}",
+            })
+
         with tempfile.TemporaryDirectory(prefix="vidx_vchunks_") as tmp_chunks_str:
             tmp_chunks = Path(tmp_chunks_str)
-            chunk_mp4s: list[Path] = []
-            t_cursor = 0.0
-            all_fg_sections: list[str] = []
 
-            for ch_i, (s_i, e_i) in enumerate(chunk_ranges):
-                sub_clips = plan.clips[s_i:e_i]
-                ch_dur = _slice_total_frames(sub_clips, fps) / fps  # frame-grid exact
-
-                t_ch_start = t_cursor
-                t_ch_end = t_cursor + ch_dur
-                t_cursor = t_ch_end
-
-                ch_cues: list[tuple[CaptionCue, float, float]] = []
-                for cue in plan.captions:
-                    if cue.end_sec > t_ch_start + 0.01 and cue.start_sec < t_ch_end - 0.01:
-                        ch_cues.append(
-                            (
-                                cue,
-                                round(max(0.0, cue.start_sec - t_ch_start), 3),
-                                round(min(ch_dur, cue.end_sec - t_ch_start), 3),
-                            )
-                        )
-
+            def encode(spec: dict[str, Any]) -> tuple[Path, Path]:
+                ch_i = int(spec["idx"])
                 ch_mp4 = tmp_chunks / f"chunk_{ch_i:03d}.mp4"
                 ch_fg = tmp_chunks / f"chunk_{ch_i:03d}_fg.txt"
-                _render_video_slice(
-                    sub_clips,
-                    ch_cues,
-                    w=w,
-                    h=h,
-                    fps=fps,
-                    vfx_cache_dir=vfx_cache_dir,
-                    cap_dir=cap_dir,
-                    out_mp4=ch_mp4,
-                    filter_path=ch_fg,
-                    v_bitrate=v_bitrate,
-                    master_audio_path=None,
-                    clip_metrics=all_metrics[s_i:e_i],
-                    target_lab_b=all_targets[s_i:e_i],
-                )
-                all_fg_sections.append(f"# --- CHUNK {ch_i:03d} [{s_i}..{e_i}) t={t_ch_start:.2f}..{t_ch_end:.2f}s ---\n" + ch_fg.read_text(encoding="utf-8"))
-                chunk_mp4s.append(ch_mp4)
+                spec["cap_dir"].mkdir(parents=True, exist_ok=True)
+                try:
+                    _render_video_slice(
+                        spec["clips"],
+                        spec["cues"],
+                        w=w,
+                        h=h,
+                        fps=fps,
+                        vfx_cache_dir=vfx_cache_dir,
+                        cap_dir=spec["cap_dir"],
+                        out_mp4=ch_mp4,
+                        filter_path=ch_fg,
+                        v_bitrate=v_bitrate,
+                        master_audio_path=None,
+                        clip_metrics=all_metrics[spec["s"]:spec["e"]],
+                        target_lab_b=all_targets[spec["s"]:spec["e"]],
+                    )
+                except Exception as exc:
+                    raise RuntimeError(f"chunk {ch_i:03d} [{spec['s']}..{spec['e']}) failed: {exc}") from exc
+                return ch_mp4, ch_fg
+
+            # Encode (parallel when render_workers > 1). Results are gathered in chunk order, so the concat list is the same.
+            if workers <= 1 or len(specs) <= 1:
+                encoded = [encode(sp) for sp in specs]
+            else:
+                with ThreadPoolExecutor(max_workers=min(workers, len(specs)), thread_name_prefix="vidx-render") as pool:
+                    futures = [pool.submit(encode, sp) for sp in specs]
+                    try:
+                        encoded = [f.result() for f in futures]
+                    except BaseException:
+                        for f in futures:
+                            f.cancel()
+                        raise
+            chunk_mp4s: list[Path] = [mp4 for mp4, _ in encoded]
+            all_fg_sections: list[str] = [
+                f"# --- CHUNK {sp['idx']:03d} [{sp['s']}..{sp['e']}) t={sp['t0']:.2f}..{sp['t1']:.2f}s ---\n"
+                + fg.read_text(encoding="utf-8")
+                for sp, (_, fg) in zip(specs, encoded)
+            ]
 
             filter_path.write_text("\n".join(all_fg_sections), encoding="utf-8")
             concat_txt = tmp_chunks / "video_chunks.txt"

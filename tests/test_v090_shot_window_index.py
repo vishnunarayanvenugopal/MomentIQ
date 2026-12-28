@@ -284,9 +284,10 @@ def make_guard(tmp_path: Path, free_gb: float = 40.0, **kw) -> tuple[DiskGuard, 
 
 
 def test_diskguard_floor_and_admission(tmp_path: Path):
-    g, _, usage = make_guard(tmp_path, free_gb=14.0)
+    g, scratch, usage = make_guard(tmp_path, free_gb=14.0)
     assert usage.calls == [] and g.free_gb() == pytest.approx(14.0, abs=0.01)
-    assert usage.calls[0] == "/System/Volumes/Data"
+    # v1.0: with a scratch_root the volume holding scratch is measured (external SSD), not the data volume
+    assert usage.calls[0] == str(scratch)
     # free - file - est_out >= 10
     assert g.can_admit(2.0, 1.9).ok
     d = g.can_admit(2.0, 2.1)
@@ -302,7 +303,10 @@ def test_diskguard_floor_and_admission(tmp_path: Path):
 
 
 def test_diskguard_falls_back_to_root_volume(tmp_path: Path):
-    g, _, usage = make_guard(tmp_path, free_gb=30.0, data_volume_missing=True)
+    # v1.0: the data-volume -> "/" fallback is the legacy path for a guard with no scratch_root (a scratch guard measures
+    # its own volume, covered in test_v10_autoscaling_hardening.py).
+    usage = FakeUsage(30.0, data_volume_missing=True)
+    g = DiskGuard(10.0, None, usage_fn=usage, protected_roots=[])
     assert g.free_gb() == pytest.approx(30.0, abs=0.01)
     assert usage.calls == ["/System/Volumes/Data", "/"]
 
